@@ -796,3 +796,12 @@ tr.is-link:hover td { background: var(--ui-surface-hover); }
   .public__session { grid-template-columns: 56px 1fr; }
   .public__session-book { grid-column: 1 / -1; justify-content: space-between; }
 }
+
+/* Who's free */
+.free { display: grid; gap: 12px; }
+.free__person { display: grid; gap: 10px; }
+.free__name { margin: 0; font-size: 16px; }
+.free__type { display: grid; grid-template-columns: minmax(160px, 220px) 1fr; gap: 10px; align-items: start; }
+@media (max-width: 640px) { .free__type { grid-template-columns: 1fr; } }
+.chip--link { text-decoration: none; color: inherit; }
+.chip--link:hover { background: var(--ui-accent); border-color: var(--ui-accent); color: #fff; }

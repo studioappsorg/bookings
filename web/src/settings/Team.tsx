@@ -19,6 +19,8 @@ import { HUB } from '../router';
 import { useIsOwner, useSession } from '../session';
 import { Button, describe, Field, Loading, Notice, Select, useLoad, useSubmit } from '../ui';
 
+const ROLE_NAMES: Record<string, string> = { owner: 'Owner', manager: 'Manager', user: 'Team member' };
+
 export function TeamTab() {
   // Behind StudioHub, people and their roles are managed there.
   const owner = useIsOwner() && !HUB;
@@ -60,15 +62,18 @@ export function TeamTab() {
                       {m.email && <div class="muted small">{m.email}</div>}
                       {!m.active && <span class="badge">Switched off</span>}
                     </td>
-                    <td>{m.role === 'owner' ? 'Owner' : 'Team member'}</td>
+                    <td>{ROLE_NAMES[m.role] ?? 'Team member'}</td>
                     <td><code>/book/{m.slug}</code></td>
                     {owner && (
                       <td class="table__actions">
                         {m.id !== session.user.id && (
                           <span class="row-actions">
-                            <Button onClick={() => change(m.id, { role: m.role === 'owner' ? 'user' : 'owner' })}>
-                              {m.role === 'owner' ? 'Make team member' : 'Make owner'}
-                            </Button>
+                            <select class="calendar-who" aria-label={`${m.name}'s role`} value={m.role}
+                                    onChange={(e) => change(m.id, { role: e.currentTarget.value })}>
+                              <option value="user">Team member</option>
+                              <option value="manager">Manager</option>
+                              <option value="owner">Owner</option>
+                            </select>
                             <Button onClick={() => change(m.id, { active: !m.active })}>
                               {m.active ? 'Switch off' : 'Switch on'}
                             </Button>
@@ -106,7 +111,11 @@ function AddPerson({ onAdded, onClose, zone: defaultZone }: { onAdded: (words: s
         <Field label="Name" value={name} onValue={setName} required />
         <Field label="Email" type="email" value={email} onValue={setEmail} required />
         <Field label="Starting password" type="password" value={password} onValue={setPassword} hint="At least 10 characters. Pass it on; they can change it." required />
-        <Select label="Role" value={role} onValue={setRole} options={[['user', 'Team member: their own hours and bookings'], ['owner', 'Owner: everything, including settings']]} />
+        <Select label="Role" value={role} onValue={setRole} options={[
+          ['user', 'Team member: their own hours and bookings'],
+          ['manager', "Manager: everyone's bookings, classes and customers, not settings"],
+          ['owner', 'Owner: everything, including settings'],
+        ]} />
       </div>
       <ZonePicker label="Their time zone" value={zone} onValue={setZone} />
     </FormBox>

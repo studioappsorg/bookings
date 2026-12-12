@@ -13,7 +13,9 @@ for. Here Bookings:
 - keeps each hub account's bookings in the hub's account folder,
   `<hub data>/<account>/bookings/bookings.db`, made the first time it's needed;
 - knows people by the hub's id, adding anyone it hasn't met yet as they arrive, with the hub's
-  role for them: Owner, or Team member (who has a booking page and their own calendar);
+  role for them: Owner; Manager (runs everyone's bookings, classes and customers, but not the
+  settings or the team); or Team member (who has a booking page and their own calendar, and sees
+  the rest of the team's unless the owner turns that off);
 - gives each person one Bookings session per account, kept by the server and never sent to
   the browser, so the rest of the app (the security token included) works as it does alone;
 - leaves logging in, two-factor login, passwords and adding or removing people to the hub;
@@ -66,6 +68,7 @@ SLUG = APP_FOLDER
 
 ROLES = [
     {"id": "owner", "name": "Owner"},
+    {"id": "manager", "name": "Manager"},
     {"id": "user", "name": "Team member"},
 ]
 
@@ -129,7 +132,7 @@ ASGIApp = Callable[[MutableMapping[str, Any], Any, Any], Awaitable[None]]
 
 
 def _role(value: str) -> str:
-    return value if value in ("owner", "user") else "user"
+    return value if value in people.ROLES else "user"
 
 
 def _iso(moment: datetime) -> str:
@@ -196,13 +199,15 @@ def upsert_user(conn: sqlite3.Connection, hub_id: str, email: str, name: str, ro
         return user_id
     user_id = str(row["id"])
     wanted = (hub_id, email, name or row["name"], role, 1)
-    if (row["hub_user_id"], row["email"], row["name"], row["role"], row["active"]) != wanted:
+    had = people.role_of(row)
+    if (row["hub_user_id"], row["email"], row["name"], had, row["active"]) != wanted:
         clash = conn.execute("SELECT 1 FROM users WHERE email = ? AND id != ?", (email, user_id)).fetchone()
         conn.execute(
-            "UPDATE users SET hub_user_id = ?, email = ?, name = ?, role = ?, active = 1 WHERE id = ?",
-            (hub_id, row["email"] if clash else email, wanted[2], role, user_id),
+            "UPDATE users SET hub_user_id = ?, email = ?, name = ?, active = 1 WHERE id = ?",
+            (hub_id, row["email"] if clash else email, wanted[2], user_id),
         )
-        if row["role"] != role or not row["active"]:
+        people.set_role(conn, user_id, role)
+        if had != role or not row["active"]:
             audit.record(conn, user_id, "user.changed", user_id, via="studiohub", role=role)
     return user_id
 
@@ -231,9 +236,15 @@ def _settled_token(
     found = store.get(conn, SESSION_KEY)
     if not found:
         return None
-    row = conn.execute("SELECT email, name, role, active FROM users WHERE hub_user_id = ?", (hub_id,)).fetchone()
+    row = conn.execute(
+        "SELECT email, name, role, manages, active FROM users WHERE hub_user_id = ?", (hub_id,)
+    ).fetchone()
     email, name, role = who
-    if row is None or (row["email"], row["role"], row["active"]) != (email, role, 1) or (name and row["name"] != name):
+    if (
+        row is None
+        or (row["email"], people.role_of(row), row["active"]) != (email, role, 1)
+        or (name and row["name"] != name)
+    ):
         return None
     token = "hub." + hmac.new(bytes.fromhex(found), f"{account}:{hub_id}".encode(), hashlib.sha256).hexdigest()
     session = conn.execute(

@@ -44,11 +44,13 @@ def _row(row: sqlite3.Row) -> dict[str, Any]:
     return out
 
 
-def _visible(conn: sqlite3.Connection, person: Person, customer_id: str) -> sqlite3.Row:
+def _visible(conn: sqlite3.Connection, person: Person, customer_id: str, *, change: bool = True) -> sqlite3.Row:
+    """The owner and managers see and change every customer; the team see every customer when the
+    team calendar is on, and change those who've booked them."""
     row = conn.execute("SELECT * FROM customers WHERE id = ?", (customer_id,)).fetchone()
     if row is None:
         raise not_found("Customer", customer_id)
-    if not person.is_owner:
+    if not (person.manages or (not change and person.sees_team)):
         mine = conn.execute(
             "SELECT 1 FROM bookings WHERE customer_id = ? AND user_id = ? LIMIT 1", (customer_id, person.id)
         ).fetchone()
@@ -67,7 +69,7 @@ def list_customers(
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> dict[str, Any]:
     where, args = [], []
-    if not person.is_owner:
+    if not person.sees_team:
         where.append("c.id IN (SELECT customer_id FROM bookings WHERE user_id = ?)")
         args.append(person.id)
     if q:
@@ -83,10 +85,10 @@ def list_customers(
 
 @router.get("/{customer_id}", summary="A customer and their bookings")
 def read_customer(customer_id: str, conn: Db, person: UserPrincipal) -> dict[str, Any]:
-    row = _visible(conn, person, customer_id)
+    row = _visible(conn, person, customer_id, change=False)
     sql = bookings.LIST_SQL + " WHERE b.customer_id = ?"
     args: list[Any] = [customer_id]
-    if not person.is_owner:
+    if not person.sees_team:
         sql += " AND b.user_id = ?"
         args.append(person.id)
     history = conn.execute(sql + " ORDER BY b.start_utc DESC", args).fetchall()

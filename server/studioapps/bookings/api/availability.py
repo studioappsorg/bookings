@@ -75,11 +75,14 @@ class BlockIn(Strict):
     reason: Annotated[str, Field(max_length=200)] = ""
 
 
-def whose(conn: sqlite3.Connection, person: Person, user_id: str | None) -> sqlite3.Row:
-    """The person whose availability this is: yourself, or (owners only) someone else."""
+def whose(conn: sqlite3.Connection, person: Person, user_id: str | None, *, change: bool = True) -> sqlite3.Row:
+    """The person whose availability this is: yourself, or someone else for the owner and managers
+    (and, only to look at, for the team when the team calendar is on)."""
     target = user_id or person.id
-    if target != person.id and not person.is_owner:
-        raise ProblemError(403, "owner-only", "Only the owner can change someone else's availability", None)
+    if target != person.id and not (person.manages or (not change and person.sees_team)):
+        raise ProblemError(
+            403, "manager-only", "Only the owner or a manager can change someone else's availability", None
+        )
     row = conn.execute("SELECT * FROM users WHERE id = ?", (target,)).fetchone()
     if row is None:
         raise not_found("User", target)
@@ -129,7 +132,7 @@ def get_availability(
     end: date | None = None,
 ) -> dict[str, Any]:
     """Overrides and blocks from `start` (default: today) to `end` (default: a year on)."""
-    user = whose(conn, person, user_id)
+    user = whose(conn, person, user_id, change=False)
     zone = ZoneInfo(user["time_zone"])
     first = start or datetime.now(zone).date()
     last = end or first + timedelta(days=366)
@@ -348,7 +351,7 @@ def preview(
     kind = conn.execute("SELECT * FROM booking_types WHERE id = ?", (type_id,)).fetchone()
     if kind is None:
         raise not_found("Booking type", type_id)
-    user = whose(conn, person, kind["user_id"]) if kind["user_id"] != person.id else whose(conn, person, None)
+    user = whose(conn, person, kind["user_id"], change=False)
     zone = ZoneInfo(user["time_zone"])
     lo = datetime.combine(start, datetime.min.time(), zone)
     hi = lo + timedelta(days=days)

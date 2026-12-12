@@ -114,6 +114,36 @@ def free_slug(
     return candidate
 
 
+ROLES = ("owner", "manager", "user")
+"""Owner; Manager (runs everyone's bookings, classes and customers, but not settings or the team);
+Team member. Stored as `role` ('owner' or 'user') plus `manages` (migration 011)."""
+
+
+def role_sql(table: str = "") -> str:
+    """The effective role in SQL, for a users row (aliased `table`)."""
+    t = f"{table}." if table else ""
+    return f"CASE WHEN {t}manages = 1 AND {t}role = 'user' THEN 'manager' ELSE {t}role END"
+
+
+def stored(role: str) -> tuple[str, int]:
+    """(role, manages) as kept in the users table."""
+    if role == "owner":
+        return "owner", 0
+    return "user", 1 if role == "manager" else 0
+
+
+def role_of(row: sqlite3.Row) -> str:
+    keys = row.keys()
+    if row["role"] == "user" and "manages" in keys and row["manages"]:
+        return "manager"
+    return str(row["role"])
+
+
+def set_role(conn: sqlite3.Connection, user_id: str, role: str) -> None:
+    kept, manages = stored(role)
+    conn.execute("UPDATE users SET role = ?, manages = ? WHERE id = ?", (kept, manages, user_id))
+
+
 def create_user(
     conn: sqlite3.Connection,
     *,
@@ -126,15 +156,17 @@ def create_user(
 ) -> str:
     user_id = new_id("user")
     slug = free_slug(conn, name or email.split("@")[0])
+    kept, manages = stored(role)
     conn.execute(
-        "INSERT INTO users (id, email, name, password_hash, role, slug, time_zone, signs_in_with, created_at)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO users (id, email, name, password_hash, role, manages, slug, time_zone, signs_in_with,"
+        " created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             user_id,
             email,
             name,
             hash_password(password) if password else NO_LOCAL_PASSWORD,
-            role,
+            kept,
+            manages,
             slug,
             time_zone,
             signs_in_with,
@@ -162,6 +194,7 @@ def public_user(row: sqlite3.Row) -> dict[str, Any]:
             "last_login_at",
         )
     }
+    user["role"] = role_of(row)
     user["two_factor"] = bool(row["two_factor"])
     user["active"] = bool(row["active"])
     return user
@@ -220,7 +253,7 @@ def start_session(conn: sqlite3.Connection, user_id: str) -> str:
 def load_session(conn: sqlite3.Connection, token: str) -> Session | None:
     """The session for a cookie value, extending it while it's in use."""
     row = conn.execute(
-        "SELECT s.token_hash, s.csrf_token, s.expires_at, s.last_seen_at, u.id, u.name, u.email, u.role"
+        "SELECT s.token_hash, s.csrf_token, s.expires_at, s.last_seen_at, u.id, u.name, u.email, u.role, u.manages"
         " FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND u.active = 1",
         (token_hash(token),),
     ).fetchone()
@@ -237,7 +270,7 @@ def load_session(conn: sqlite3.Connection, token: str) -> Session | None:
         name=row["name"],
         email=row["email"],
         csrf_token=row["csrf_token"],
-        role=row["role"],
+        role=role_of(row),
     )
 
 
