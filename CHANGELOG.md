@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.22.0
+
+- **Who's free**, a new page for whoever takes the call: pick a day and see everyone who can be
+  booked, with each person's free times for each thing they offer. The owner and managers press a
+  time to book it for the customer, straight to their name and email.
+- **The team calendar.** Team members now see everyone's bookings, classes, customers and free
+  times, so they can answer "is Mei free on Tuesday?", but change only their own. The owner can
+  turn this off (Settings > Organisation > Team calendar), and then each team member sees only
+  their own, as before.
+- **A Manager role**, between Owner and Team member: sees and runs everyone's bookings, classes,
+  customers and availability (booking for anyone, moving, cancelling, approving, marking
+  no-shows, the whole team's calendar feed), but doesn't change the settings or the team. Set it
+  in Settings > Team, or in StudioHub's People (Bookings: Manager).
+- A booking or class you can see but not change says whose it is, and shows no buttons to change
+  it.
+
 ## 0.21.0
 
 - **The Demo module's sample business** (StudioHub 0.10.1 and the Demo module): Bookings loads

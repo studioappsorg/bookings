@@ -126,10 +126,10 @@ def _feed_url(request: Request, account: str, token: str) -> str:
 def my_feed(
     request: Request, conn: Db, account: Account, person: UserPrincipal, everyone: bool = False
 ) -> dict[str, Any]:
-    """`everyone=true` (owners): the whole team's bookings in one feed."""
+    """`everyone=true` (the owner and managers): the whole team's bookings in one feed."""
     if everyone:
-        if not person.is_owner:
-            raise ProblemError(403, "owner-only", "Only the owner can see everyone's feed", None)
+        if not person.manages:
+            raise ProblemError(403, "manager-only", "Only the owner or a manager can see everyone's feed", None)
         token = store.get(conn, ORG_FEED_KEY)
         if not token:
             token = "org_" + secrets.token_urlsafe(24)
@@ -151,8 +151,8 @@ def reset_feed(
 ) -> dict[str, Any]:
     with transaction(conn):
         if everyone:
-            if not person.is_owner:
-                raise ProblemError(403, "owner-only", "Only the owner can do this", None)
+            if not person.manages:
+                raise ProblemError(403, "manager-only", "Only the owner or a manager can do this", None)
             store.put(conn, ORG_FEED_KEY, "org_" + secrets.token_urlsafe(24))
         else:
             conn.execute("UPDATE users SET feed_token = ? WHERE id = ?", (secrets.token_urlsafe(24), person.id))

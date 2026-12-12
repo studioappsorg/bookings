@@ -13,7 +13,7 @@ SPDX-License-Identifier: MIT
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from fastapi.testclient import TestClient
 
@@ -96,7 +96,8 @@ def test_booking_opens_and_closes_with_the_window(client: TestClient, owner: dic
     assert client.post(f"/api/v1/public/sessions/{far['id']}/book", json=body).json()["type"].endswith("too-early")
     assert client.post(f"/api/v1/public/sessions/{soon['id']}/book", json=body).json()["type"].endswith("too-late")
     today = client.get(
-        "/api/v1/public/classes", params={"start": soon_start.date().isoformat(), "days": 2, "tz": "UTC"}
+        "/api/v1/public/classes",
+        params={"start": soon_start.astimezone(UTC).date().isoformat(), "days": 2, "tz": "UTC"},
     ).json()
     listed = [s for d in today["days"].values() for s in d]
     assert [s["id"] for s in listed] == [soon["id"]] and listed[0]["open"] is False

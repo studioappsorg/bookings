@@ -94,7 +94,7 @@ export function apiUrl(path: string): string {
 // ---------------------------------------------------------------------------
 // People and the organisation
 
-export type Role = 'owner' | 'user';
+export type Role = 'owner' | 'manager' | 'user';
 
 export interface TwoFactor {
   on: boolean;
@@ -140,6 +140,7 @@ export interface Organisation {
   website: string;
   week_starts: number;
   time_format: '24h' | '12h';
+  team_calendar?: 'everyone' | 'own';
 }
 
 export interface Session {
@@ -289,6 +290,8 @@ export interface Answer {
 }
 
 export interface Booking {
+  /** Whether you may change it (yours, or you're the owner or a manager); only on a single booking. */
+  can_change?: boolean;
   id: string;
   type_id: string | null;
   user_id: string;
@@ -360,6 +363,8 @@ export interface Timetable {
 }
 
 export interface GroupSession {
+  /** As Booking.can_change; only on a single session. */
+  can_change?: boolean;
   id: string;
   type_id: string | null;
   user_id: string;

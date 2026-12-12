@@ -270,9 +270,12 @@ def test_only_appointment_types_book_appointments(client: TestClient, owner: dic
 
 
 def test_team_members_see_and_run_their_own(client: TestClient, owner: dict[str, str]) -> None:
+    """With the team calendar switched off."""
     group = add_group(client, owner)
     session = add_session(client, owner, group["id"], at(next_monday(), 6))
     client.post("/api/v1/users", json={"name": "Sam", "email": "sam@example.com", "password": PASSWORD}, headers=owner)
+    org = client.get("/api/v1/organisation").json()
+    client.put("/api/v1/organisation", json={**org, "team_calendar": "own"}, headers=owner).raise_for_status()
     sam = log_in(client, "sam@example.com")
     assert client.get("/api/v1/sessions").json()["data"] == []
     assert client.get(f"/api/v1/sessions/{session['id']}").status_code == 404

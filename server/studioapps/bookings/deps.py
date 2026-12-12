@@ -82,10 +82,23 @@ class Person:
     role: str
     csrf_token: str | None
     api_key: str | None = None
+    team_calendar: bool = True
+    """The organisation lets the team see everyone's calendar (`team_calendar`, on by default)."""
 
     @property
     def is_owner(self) -> bool:
         return self.role == "owner"
+
+    @property
+    def manages(self) -> bool:
+        """Owner or Manager: sees and runs everyone's bookings, classes and customers."""
+        return self.role in ("owner", "manager")
+
+    @property
+    def sees_team(self) -> bool:
+        """Sees everyone's bookings, classes and free times (changing only their own unless
+        they manage)."""
+        return self.manages or self.team_calendar
 
     @property
     def actor(self) -> str:
@@ -116,10 +129,17 @@ def require_user(
         x_csrf_token and hmac.compare_digest(x_csrf_token, session.csrf_token)
     ):
         raise ProblemError(403, "csrf", "Missing security token", "Reload the page and try again.")
-    return Person(session.user_id, session.name, session.email, session.role, session.csrf_token)
+    from . import store
+
+    shared = store.organisation(conn)[TEAM_CALENDAR] != "own"
+    return Person(session.user_id, session.name, session.email, session.role, session.csrf_token, None, shared)
 
 
 UserPrincipal = Annotated[Person, Depends(require_user)]
+
+TEAM_CALENDAR = "team_calendar"
+"""Organisation setting (store.ORGANISATION_DEFAULTS): "everyone", the team see each other's
+calendars, or "own"."""
 
 
 def require_owner(person: UserPrincipal) -> Person:
@@ -129,6 +149,15 @@ def require_owner(person: UserPrincipal) -> Person:
 
 
 OwnerPrincipal = Annotated[Person, Depends(require_owner)]
+
+
+def require_manager(person: UserPrincipal) -> Person:
+    if not person.manages:
+        raise ProblemError(403, "manager-only", "Only the owner or a manager can do this", None)
+    return person
+
+
+ManagerPrincipal = Annotated[Person, Depends(require_manager)]
 
 
 def require_person(person: UserPrincipal) -> Person:

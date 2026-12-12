@@ -34,9 +34,11 @@ router = APIRouter(prefix="/bookings", tags=["Bookings"])
 Status = Literal["pending", "confirmed", "cancelled", "declined", "no_show"]
 
 
-def _visible(conn: sqlite3.Connection, person: Person, booking_id: str) -> sqlite3.Row:
+def _visible(conn: sqlite3.Connection, person: Person, booking_id: str, *, change: bool = True) -> sqlite3.Row:
+    """The booking, if this person may see it (or, with `change`, change it): their own, or anyone's
+    for the owner and managers; the team see everyone's when the team calendar is on."""
     row = bookings.get(conn, booking_id)
-    if row["user_id"] != person.id and not person.is_owner:
+    if row["user_id"] != person.id and not (person.manages or (not change and person.sees_team)):
         raise ProblemError(404, "not-found", "Booking not found", None)
     return row
 
@@ -56,7 +58,8 @@ def list_bookings(
     places: bool = False,
 ) -> dict[str, Any]:
     """Bookings starting between `start` and `end` (UTC, defaults to the next 30 days). Owners
-    see everyone's unless `user_id` is given; others see their own. Places in group sessions are
+    see everyone's unless `user_id` is given, as do managers, and the team when the team calendar is
+    on; otherwise people see their own. Places in group sessions are
     left out (see /sessions) unless `places` is set or a customer's bookings are asked for."""
     where, args = [], []
     if not places and not customer_id:
@@ -67,7 +70,7 @@ def list_bookings(
     if end or not customer_id:
         where.append("b.start_utc < ?")
         args.append(utc_text(end or (start or datetime.now(UTC)) + timedelta(days=30)))
-    if not person.is_owner:
+    if not person.sees_team:
         where.append("b.user_id = ?")
         args.append(person.id)
     elif user_id:
@@ -92,17 +95,49 @@ def list_bookings(
 def pending(conn: Db, person: UserPrincipal) -> dict[str, Any]:
     sql = bookings.LIST_SQL + " WHERE b.status = 'pending'"
     args: list[Any] = []
-    if not person.is_owner:
+    if not person.manages:
         sql += " AND b.user_id = ?"
         args.append(person.id)
     rows = conn.execute(sql + " ORDER BY b.start_utc", args).fetchall()
     return {"data": [bookings.serialise(r) for r in rows]}
 
 
+@router.get("/free", summary="Who's free on a day: each person's free times for what they offer")
+def who_is_free(conn: Db, person: UserPrincipal, day: date) -> dict[str, Any]:
+    """For someone taking a call: everyone on the team who can be booked (the team calendar on, or
+    the owner or a manager), and for each of their appointment types the free start times on
+    `day`, in their own time zone. `can_book` says whether this person may book it for a customer."""
+    sql = (
+        "SELECT t.*, u.name AS user_name FROM booking_types t JOIN users u ON u.id = t.user_id"
+        " WHERE t.active = 1 AND t.kind = 'appointment' AND u.active = 1"
+    )
+    args: list[Any] = []
+    if not person.sees_team:
+        sql += " AND t.user_id = ?"
+        args.append(person.id)
+    moment = datetime.now(UTC)
+    found: dict[str, dict[str, Any]] = {}
+    for kind in conn.execute(sql + " ORDER BY u.name COLLATE NOCASE, t.position, t.created_at", args).fetchall():
+        user = conn.execute("SELECT * FROM users WHERE id = ?", (kind["user_id"],)).fetchone()
+        zone = ZoneInfo(user["time_zone"])
+        lo = datetime.combine(day, datetime.min.time(), zone)
+        times = availability.free_times(conn, kind, user, lo, lo + timedelta(days=1), moment)
+        entry = found.setdefault(user["id"], {
+            "user_id": user["id"], "name": user["name"], "time_zone": user["time_zone"],
+            "can_book": user["id"] == person.id or person.manages, "types": [],
+        })  # fmt: skip
+        entry["types"].append({
+            "id": kind["id"], "name": kind["name"], "duration": kind["duration"],
+            "times": [utc_text(t) for t in times],
+        })  # fmt: skip
+    return {"day": day.isoformat(), "people": list(found.values())}
+
+
 @router.get("/{booking_id}", summary="A booking")
 def read_booking(booking_id: str, conn: Db, person: UserPrincipal) -> dict[str, Any]:
-    _visible(conn, person, booking_id)
+    row = _visible(conn, person, booking_id, change=False)
     detail = bookings.detail(conn, booking_id)
+    detail["can_change"] = row["user_id"] == person.id or person.manages
     detail["history"] = audit.recent(conn, target=booking_id, limit=50)
     return detail
 
@@ -133,8 +168,8 @@ def staff_book(body: StaffBookIn, conn: Db, person: UserPrincipal) -> dict[str, 
     kind = conn.execute("SELECT user_id FROM booking_types WHERE id = ?", (body.type_id,)).fetchone()
     if kind is None:
         raise ProblemError(422, "unknown-type", "Choose a booking type", None)
-    if kind["user_id"] != person.id and not person.is_owner:
-        raise ProblemError(403, "owner-only", "Only the owner can book for someone else", None)
+    if kind["user_id"] != person.id and not person.manages:
+        raise ProblemError(403, "manager-only", "Only the owner or a manager can book for someone else", None)
     if body.start.tzinfo is None:
         raise ProblemError(422, "bad-start", "The start time needs its time zone", None)
     zone = check_zone(body.customer.time_zone) if body.customer.time_zone else ""
@@ -175,7 +210,7 @@ class MoveIn(Strict):
 @router.post("/{booking_id}/reschedule", summary="Move a booking (and optionally to someone else)")
 def staff_reschedule(booking_id: str, body: MoveIn, conn: Db, person: UserPrincipal) -> dict[str, Any]:
     _visible(conn, person, booking_id)
-    if body.user_id and body.user_id != person.id and not person.is_owner:
+    if body.user_id and body.user_id != person.id and not person.manages:
         raise ProblemError(403, "owner-only", "Only the owner can move bookings between people", None)
     bookings.reschedule(
         conn, booking_id, body.start, actor=person.actor, check_free=not body.force, user_id=body.user_id,
@@ -266,7 +301,7 @@ def type_slots(
     type_id: str, conn: Db, person: UserPrincipal, start: date, days: Annotated[int, Query(ge=1, le=42)] = 14
 ) -> dict[str, Any]:
     kind = conn.execute("SELECT * FROM booking_types WHERE id = ?", (type_id,)).fetchone()
-    if kind is None or (kind["user_id"] != person.id and not person.is_owner):
+    if kind is None or (kind["user_id"] != person.id and not person.sees_team):
         raise ProblemError(404, "not-found", "Booking type not found", None)
     user = conn.execute("SELECT * FROM users WHERE id = ?", (kind["user_id"],)).fetchone()
     zone = ZoneInfo(user["time_zone"])
@@ -290,8 +325,8 @@ def _is_place(conn: sqlite3.Connection, booking_id: str) -> bool:
 def reassign(body: ReassignIn, conn: Db, person: UserPrincipal) -> dict[str, Any]:
     """For when someone leaves. Each booking keeps its time; any that would overlap one of the
     new person's bookings are left where they are and listed in `not_moved`."""
-    if not person.is_owner:
-        raise ProblemError(403, "owner-only", "Only the owner can move bookings between people", None)
+    if not person.manages:
+        raise ProblemError(403, "manager-only", "Only the owner or a manager can move bookings between people", None)
     target = conn.execute("SELECT * FROM users WHERE id = ? AND active = 1", (body.to_user,)).fetchone()
     if target is None:
         raise ProblemError(422, "unknown-user", "Choose someone on the team who's switched on", None)

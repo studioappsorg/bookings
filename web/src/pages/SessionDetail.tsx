@@ -17,7 +17,7 @@ import { api, type Booking, type BookingType, type GroupSession, type Room, type
 import { ask, FormBox } from '../box';
 import { LOCATION, STATUS } from '../labels';
 import { Link, navigate, usePath } from '../router';
-import { useIsOwner, useSession } from '../session';
+import { useManages, useSession } from '../session';
 import { sidesChanged } from '../sides';
 import { startOf } from '../slots';
 import { dateIn, duration, formatDay, formatTime, partsIn, type Hours } from '../time';
@@ -48,6 +48,7 @@ function Detail({ s, reload }: { s: GroupSession; reload: () => void }) {
   const done = () => { setBox(null); reload(); };
   const where = [s.user_name, s.room_name].filter(Boolean).join(' · ');
   const people = (s.places ?? []).filter((p) => p.status !== 'cancelled' && p.status !== 'declined');
+  const may = s.can_change !== false;
 
   return (
     <>
@@ -61,16 +62,17 @@ function Detail({ s, reload }: { s: GroupSession; reload: () => void }) {
             {live
               ? <span class={`badge badge--big${s.booked >= s.capacity ? ' badge--full' : ''}`}>{s.booked} / {s.capacity}</span>
               : <span class="badge badge--big badge--cancelled">Cancelled</span>}
-            {live && !finished && <Button variant="primary" onClick={() => setBox('add')}>Add someone</Button>}
-            {live && !finished && <Button variant="danger" onClick={() => setBox('cancel')}>Cancel session</Button>}
+            {may && live && !finished && <Button variant="primary" onClick={() => setBox('add')}>Add someone</Button>}
+            {may && live && !finished && <Button variant="danger" onClick={() => setBox('cancel')}>Cancel session</Button>}
           </>
         )}
       />
+      {!may && <Notice>This is {s.user_name ?? 'someone else'}'s class: you can see it, and the owner or a manager can change it.</Notice>}
       {box === 'add' && <AddPerson s={s} onDone={done} onClose={() => setBox(null)} />}
       {box === 'cancel' && <CancelSession s={s} people={people.length} onDone={done} onClose={() => setBox(null)} />}
       <Tabs label="This session" address={path} tabs={[
         [base, `People (${people.length})`, () => <People s={s} zone={zone} onChanged={reload} />],
-        ...(live && !finished ? [[`${base}/details`, 'Change', () => <Change s={s} zone={zone} onSaved={reload} />] as [string, string, () => preact.JSX.Element]] : []),
+        ...(may && live && !finished ? [[`${base}/details`, 'Change', () => <Change s={s} zone={zone} onSaved={reload} />] as [string, string, () => preact.JSX.Element]] : []),
         [`${base}/history`, 'History', () => <History s={s} />],
       ]} />
     </>
@@ -120,10 +122,10 @@ function People({ s, zone, onChanged }: { s: GroupSession; zone: string; onChang
                     {b.over && active && <span class="badge">Over the limit</span>}
                   </td>
                   <td class="row-actions">
-                    {started && (b.status === 'confirmed' || b.status === 'no_show') && (
+                    {s.can_change !== false && started && (b.status === 'confirmed' || b.status === 'no_show') && (
                       <Button onClick={() => act(b, 'no-show', { no_show: b.status !== 'no_show' })}>{b.status === 'no_show' ? 'They did come' : "Didn't come"}</Button>
                     )}
-                    {active && !started && <Button variant="danger" onClick={() => void cancel(b)}>Cancel place</Button>}
+                    {s.can_change !== false && active && !started && <Button variant="danger" onClick={() => void cancel(b)}>Cancel place</Button>}
                   </td>
                 </tr>
               );
@@ -181,7 +183,7 @@ function CancelSession({ s, people, onDone, onClose }: { s: GroupSession; people
 
 /** This session only: its time, who runs it, its room, its places, a note for the team. */
 function Change({ s, zone, onSaved }: { s: GroupSession; zone: string; onSaved: () => void }) {
-  const owner = useIsOwner();
+  const owner = useManages();
   const at = partsIn(s.start_utc, zone);
   const [date, setDate] = useState(at.date);
   const [time, setTime] = useState(at.time);
@@ -259,7 +261,7 @@ const STEPS = ['Which', 'When', 'Where'];
 /** Adding one session of a group, a step at a time. */
 export function NewSession({ onClose }: { onClose: () => void }) {
   const { session } = useSession();
-  const owner = useIsOwner();
+  const owner = useManages();
   const zone = session.user.time_zone;
   const asked = new URLSearchParams(location.search);
   const [types] = useLoad(() => api<{ data: BookingType[] }>(`/types${owner ? '?everyone=true' : ''}`));

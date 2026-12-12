@@ -16,7 +16,7 @@ import { api, type Booking, type BookingType, type GroupSession, type TeamMember
 import { STATUS } from '../labels';
 import { oneOf, usePref } from '../prefs';
 import { Link, navigate } from '../router';
-import { useIsOwner, useSession } from '../session';
+import { useManages, useSeesTeam, useSession } from '../session';
 import { addDays, dateIn, formatDay, formatTime, partsIn, startOfWeek, type Hours } from '../time';
 import { sidesChanged } from '../sides';
 import { Button, describe, EmptyState, Loading, Notice, TextArea, useLoad } from '../ui';
@@ -28,11 +28,12 @@ const validView = oneOf<'week' | 'list'>('week', 'list');
 
 export function Bookings({ adding = false, addingSession = false }: { adding?: boolean; addingSession?: boolean }) {
   const { session } = useSession();
-  const owner = useIsOwner();
+  const seesTeam = useSeesTeam();
+  const manages = useManages();
   const zone = session.user.time_zone;
   const hours = session.organisation.time_format as Hours;
   const [view, setView] = usePref<'week' | 'list'>('bookings_view', 'week', validView);
-  const [who, setWho] = usePref<string>('bookings_who', owner ? '' : session.user.id, (v): v is string => typeof v === 'string');
+  const [who, setWho] = usePref<string>('bookings_who', manages ? '' : session.user.id, (v): v is string => typeof v === 'string');
   const today = dateIn(new Date(), zone);
   const [anchor, setAnchor] = useState(today);
   const [approving, setApproving] = useState(false);
@@ -40,7 +41,7 @@ export function Bookings({ adding = false, addingSession = false }: { adding?: b
   const days = view === 'week' ? 7 : 28;
   const start = zoneMidnight(first, zone).toISOString();
   const end = zoneMidnight(addDays(first, days), zone).toISOString();
-  const filter = owner && who ? `&user_id=${who}` : '';
+  const filter = seesTeam && who ? `&user_id=${who}` : '';
   const [list, reload] = useLoad(
     () => api<{ data: Booking[] }>(`/bookings?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}${filter}`),
     [start, end, filter],
@@ -49,11 +50,11 @@ export function Bookings({ adding = false, addingSession = false }: { adding?: b
     () => api<{ data: GroupSession[] }>(`/sessions?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}${filter}`),
     [start, end, filter],
   );
-  const [types] = useLoad(() => api<{ data: BookingType[] }>(`/types${owner ? '?everyone=true' : ''}`));
+  const [types] = useLoad(() => api<{ data: BookingType[] }>(`/types${seesTeam ? '?everyone=true' : ''}`));
   const hasGroups = types.state === 'ready' && types.data.data.some((t) => t.kind === 'group' && t.active);
   const sessions = groups.state === 'ready' ? groups.data.data : [];
   const [pending, reloadPending] = useLoad(() => api<{ data: Booking[] }>('/bookings/pending'));
-  const [team] = useLoad(() => (owner ? api<{ data: TeamMember[] }>('/users') : Promise.resolve({ data: [] })));
+  const [team] = useLoad(() => (seesTeam ? api<{ data: TeamMember[] }>('/users') : Promise.resolve({ data: [] })));
   const label = view === 'week'
     ? `${formatDay(first, 'short')} – ${formatDay(addDays(first, 6), 'short')}`
     : `${formatDay(first, 'short')} – ${formatDay(addDays(first, 27), 'short')}`;
@@ -73,7 +74,7 @@ export function Bookings({ adding = false, addingSession = false }: { adding?: b
           <button type="button" class="icon-button" aria-label="Later" onClick={() => setAnchor(addDays(first, days))}>›</button>
           <strong title={`Times are in ${zone.replace(/_/g, ' ')}`}>{label}</strong>
         </div>
-        {owner && team.state === 'ready' && team.data.data.length > 1 && (
+        {seesTeam && team.state === 'ready' && team.data.data.length > 1 && (
           <select class="calendar-who" value={who} onChange={(e) => setWho(e.currentTarget.value)} aria-label="Whose bookings">
             <option value="">Everyone</option>
             {team.data.data.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
@@ -92,8 +93,8 @@ export function Bookings({ adding = false, addingSession = false }: { adding?: b
       {addingSession && <NewSession onClose={() => navigate('/')} />}
       <Loading result={list}>
         {() => list.state === 'ready' && (view === 'week'
-          ? <Week first={first} zone={zone} hours={hours} bookings={list.data.data} sessions={sessions} showWho={owner && !who} />
-          : <List key={start} bookings={list.data.data} sessions={sessions} zone={zone} hours={hours} showWho={owner && !who} />)}
+          ? <Week first={first} zone={zone} hours={hours} bookings={list.data.data} sessions={sessions} showWho={seesTeam && !who} />
+          : <List key={start} bookings={list.data.data} sessions={sessions} zone={zone} hours={hours} showWho={seesTeam && !who} />)}
       </Loading>
     </div>
   );

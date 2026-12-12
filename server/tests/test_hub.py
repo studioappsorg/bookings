@@ -146,7 +146,7 @@ def test_settings_from_the_hub(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) 
 def test_manifest_and_health(app: TestClient) -> None:
     found = app.get("/_studio/manifest").json()
     assert found["slug"] == "bookings" and found["default_role"] == "user"
-    assert [r["id"] for r in found["roles"]] == ["owner", "user"]
+    assert [r["id"] for r in found["roles"]] == ["owner", "manager", "user"]
     assert "/book/" in found["public_paths"] and "/book" not in found["public_paths"]
     assert not any("/bookings".startswith(p) for p in found["public_paths"])
     assert app.get("/_studio/health").json()["status"] == "ok"

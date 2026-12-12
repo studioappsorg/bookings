@@ -31,9 +31,11 @@ from .bookings import CustomerIn
 router = APIRouter(prefix="/sessions", tags=["Group sessions"])
 
 
-def _visible(conn: sqlite3.Connection, person: Person, session_id: str) -> sqlite3.Row:
+def _visible(conn: sqlite3.Connection, person: Person, session_id: str, *, change: bool = True) -> sqlite3.Row:
+    """As bookings: your own, anyone's for the owner and managers, and for the team to see when the
+    team calendar is on."""
     row = sessions.get(conn, session_id)
-    if row["user_id"] != person.id and not person.is_owner:
+    if row["user_id"] != person.id and not (person.manages or (not change and person.sees_team)):
         raise ProblemError(404, "not-found", "Session not found", None)
     return row
 
@@ -55,10 +57,11 @@ def list_sessions(
     include_cancelled: bool = False,
 ) -> dict[str, Any]:
     """Sessions between `start` and `end` (UTC, defaults to the next 30 days), with how many
-    places are taken. Owners see everyone's unless `user_id` is given; others see their own."""
+    places are taken. Everyone's unless `user_id` is given, for those who see the team; otherwise
+    your own."""
     first = start or datetime.now(UTC)
     last = end or first + timedelta(days=30)
-    who = user_id if person.is_owner else person.id
+    who = user_id if person.sees_team else person.id
     found = sessions.listing(conn, first, last, user_id=who, type_id=type_id, include_cancelled=include_cancelled)
     return {"data": found}
 
@@ -78,7 +81,7 @@ def add_session(body: SessionIn, conn: Db, person: UserPrincipal) -> dict[str, A
     if kind is None:
         raise ProblemError(422, "unknown-type", "Choose a group", None)
     runs = body.user_id or kind["user_id"]
-    if not person.is_owner and (kind["user_id"] != person.id or runs != person.id):
+    if not person.manages and (kind["user_id"] != person.id or runs != person.id):
         raise ProblemError(403, "owner-only", "Only the owner can add sessions for someone else", None)
     session_id = sessions.create(
         conn,
@@ -97,8 +100,9 @@ def add_session(body: SessionIn, conn: Db, person: UserPrincipal) -> dict[str, A
 
 @router.get("/{session_id}", summary="A session, with its places")
 def read_session(session_id: str, conn: Db, person: UserPrincipal) -> dict[str, Any]:
-    _visible(conn, person, session_id)
+    row = _visible(conn, person, session_id, change=False)
     out = sessions.detail(conn, session_id)
+    out["can_change"] = row["user_id"] == person.id or person.manages
     out["history"] = audit.recent(conn, target=session_id, limit=50)
     return out
 
@@ -119,7 +123,7 @@ def change_session(session_id: str, body: SessionChangeIn, conn: Db, person: Use
     """Its places move with it. `over` in the answer: how many more are booked than it now has
     places for."""
     _visible(conn, person, session_id)
-    if body.user_id and body.user_id != person.id and not person.is_owner:
+    if body.user_id and body.user_id != person.id and not person.manages:
         raise ProblemError(403, "owner-only", "Only the owner can hand a session to someone else", None)
     result = sessions.change(
         conn,

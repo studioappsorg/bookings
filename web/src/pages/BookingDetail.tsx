@@ -16,7 +16,7 @@ import { api, type Booking, type TeamMember } from '../api';
 import { askWords, FormBox } from '../box';
 import { LOCATION, STATUS } from '../labels';
 import { Link, usePath } from '../router';
-import { useIsOwner, useSession } from '../session';
+import { useManages, useSession } from '../session';
 import { sidesChanged } from '../sides';
 import { startOf, TimePicker, type Chosen } from '../slots';
 import { dateIn, formatDay, formatTime, type Hours } from '../time';
@@ -30,7 +30,8 @@ export function BookingDetail({ id }: { id: string }) {
 
 function Detail({ b, reload }: { b: Booking; reload: () => void }) {
   const { session } = useSession();
-  const owner = useIsOwner();
+  const owner = useManages();
+  const may = b.can_change !== false;
   const path = usePath();
   const zone = session.user.time_zone;
   const hours = session.organisation.time_format as Hours;
@@ -58,18 +59,19 @@ function Detail({ b, reload }: { b: Booking; reload: () => void }) {
         actions={(
           <>
             <span class={`badge badge--big badge--${b.status}`}>{STATUS[b.status]}</span>
-            {b.status === 'pending' && <Button variant="primary" onClick={() => act('approve')}>Approve</Button>}
-            {b.status === 'pending' && <Button onClick={() => void decline()}>Decline</Button>}
-            {past && (b.status === 'confirmed' || b.status === 'no_show') && (
+            {may && b.status === 'pending' && <Button variant="primary" onClick={() => act('approve')}>Approve</Button>}
+            {may && b.status === 'pending' && <Button onClick={() => void decline()}>Decline</Button>}
+            {may && past && (b.status === 'confirmed' || b.status === 'no_show') && (
               <Button onClick={() => act('no-show', { no_show: b.status !== 'no_show' })}>{b.status === 'no_show' ? 'They did come' : "They didn't come"}</Button>
             )}
             {b.session_id && <Link class="btn" href={`/sessions/${b.session_id}`}>Open the session</Link>}
-            {active && !b.session_id && <Button onClick={() => setBox('move')}>Move</Button>}
-            {active && <Button variant="danger" onClick={() => setBox('cancel')}>Cancel booking</Button>}
+            {may && active && !b.session_id && <Button onClick={() => setBox('move')}>Move</Button>}
+            {may && active && <Button variant="danger" onClick={() => setBox('cancel')}>Cancel booking</Button>}
           </>
         )}
       />
       {problem && <Notice tone="error">{problem}</Notice>}
+      {!may && <Notice>This is {b.user_name ?? 'someone else'}'s booking: you can see it, and the owner or a manager can change it.</Notice>}
       {box === 'move' && <MoveBox b={b} zone={zone} hours={hours} owner={owner} onDone={done} onClose={() => setBox(null)} />}
       {box === 'cancel' && <CancelBox b={b} onDone={done} onClose={() => setBox(null)} />}
       <Tabs label="This booking" address={path} tabs={[
@@ -126,7 +128,7 @@ function Notes({ b, onSaved }: { b: Booking; onSaved: () => void }) {
       {error && <Notice tone="error">{error}</Notice>}
       <TextArea label="Notes, just for your team" value={notes} onValue={setNotes} rows={8} />
       <div class="actions">
-        <Button type="submit" variant="primary" busy={busy} disabled={notes === b.staff_notes}>{notes === b.staff_notes && notes ? 'Saved' : 'Save notes'}</Button>
+        <Button type="submit" variant="primary" busy={busy} disabled={notes === b.staff_notes || b.can_change === false}>{notes === b.staff_notes && notes ? 'Saved' : 'Save notes'}</Button>
       </div>
     </form>
   );

@@ -36,6 +36,9 @@ class Organisation(Strict):
     website: Annotated[str, Field(max_length=500)] = ""
     week_starts: Annotated[int, Field(ge=1, le=7)] = 1
     time_format: Literal["24h", "12h"] = "24h"
+    team_calendar: Literal["everyone", "own"] = "everyone"
+    """Whether team members see everyone's bookings, classes and free times, or only their own.
+    The owner and managers always see everyone's."""
 
     @field_validator("accent")
     @classmethod

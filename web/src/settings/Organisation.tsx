@@ -63,6 +63,15 @@ export function OrganisationTab() {
           options={[['24h', '24-hour (14:30)'], ['12h', '12-hour (2:30 pm)']]}
         />
       </div>
+      <Select
+        label="Team calendar"
+        value={org.team_calendar ?? 'everyone'}
+        onValue={(v) => set({ team_calendar: v as 'everyone' | 'own' })}
+        options={[
+          ['everyone', "Everyone sees the whole team's calendar and who's free (they change only their own)"],
+          ['own', 'Each team member sees only their own (the owner and managers see everyone\'s)'],
+        ]}
+      />
       <div class="actions"><Button type="submit" variant="primary" busy={busy}>Save</Button></div>
     </form>
   );

@@ -33,6 +33,7 @@ export function Brand({ link = false }: { link?: boolean }) {
 
 const SECTIONS: Array<{ href: string; label: string; also?: string[] }> = [
   { href: '/', label: 'Bookings', also: ['/bookings', '/welcome'] },
+  { href: '/free', label: "Who's free" },
   { href: '/availability', label: 'Availability' },
   { href: '/types', label: 'Booking types' },
   { href: '/customers', label: 'Customers' },

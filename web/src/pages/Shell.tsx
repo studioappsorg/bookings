@@ -19,6 +19,7 @@ import { match, navigate, usePath } from '../router';
 import { helpFor, useNextSteps } from '../sides';
 import { Account } from './Account';
 import { Availability } from './Availability';
+import { Free } from './Free';
 import { BookingDetail } from './BookingDetail';
 import { Bookings } from './Bookings';
 import { CustomerDetail, Customers } from './Customers';
@@ -39,6 +40,7 @@ const ROUTES: Array<[string, (p: Params) => JSX.Element]> = [
   ['/sessions', () => <Bookings key="bookings" />],
   ['/sessions/new', () => <Bookings key="bookings" addingSession />],
   ['/customers', () => <Customers />],
+  ['/free', () => <Free />],
   ['/account', () => <Account />],
   ['/account/:tab', () => <Account />],
   ['/availability', () => <Availability />],

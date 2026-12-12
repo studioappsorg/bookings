@@ -13,7 +13,7 @@ import { Modal, Steps } from '@studioapps/ui';
 import { useEffect, useState } from 'preact/hooks';
 import { api, type Booking, type BookingType, type Customer } from '../api';
 import { Link, navigate } from '../router';
-import { useIsOwner, useSession } from '../session';
+import { useManages, useSession } from '../session';
 import { sidesChanged } from '../sides';
 import { startOf, TimePicker, type Chosen } from '../slots';
 import { dateIn, duration, type Hours } from '../time';
@@ -23,17 +23,18 @@ const STEPS = ['What', 'When', 'Who'];
 
 export function NewBooking({ onClose }: { onClose: () => void }) {
   const { session } = useSession();
-  const owner = useIsOwner();
+  const owner = useManages();
   const zone = session.user.time_zone;
   const hours = session.organisation.time_format as Hours;
   const asked = new URLSearchParams(location.search);
   const [customerId] = useState(asked.get('customer'));
-  const [first] = useState(asked.get('date') ?? dateIn(new Date(), zone));
+  const at = asked.get('at');  // from Who's free: a type and a start time, straight to "Who"
+  const [first] = useState(asked.get('date') ?? dateIn(at ?? new Date(), zone));
   const [types] = useLoad(() => api<{ data: BookingType[] }>(`/types${owner ? '?everyone=true' : ''}`));
-  const [step, setStep] = useState(0);
-  const [reached, setReached] = useState(0);
-  const [typeId, setTypeId] = useState('');
-  const [chosen, setChosen] = useState<Chosen>({ slot: null, force: false, date: first, time: '' });
+  const [step, setStep] = useState(at ? 2 : 0);
+  const [reached, setReached] = useState(at ? 2 : 0);
+  const [typeId, setTypeId] = useState(asked.get('type') ?? '');
+  const [chosen, setChosen] = useState<Chosen>({ slot: at, force: false, date: first, time: '' });
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');

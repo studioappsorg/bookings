@@ -31,3 +31,15 @@ export function useSession(): SessionContextValue {
 export function useIsOwner(): boolean {
   return useSession().session.user.role === 'owner';
 }
+
+/** Owner or Manager: sees and runs everyone's bookings, classes and customers. */
+export function useManages(): boolean {
+  const role = useSession().session.user.role;
+  return role === 'owner' || role === 'manager';
+}
+
+/** Sees everyone's calendar: the owner and managers, and the team when the team calendar is on. */
+export function useSeesTeam(): boolean {
+  const { session } = useSession();
+  return useManages() || session.organisation.team_calendar !== 'own';
+}

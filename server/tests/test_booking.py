@@ -144,7 +144,10 @@ def test_staff_cant_change_other_peoples_hours(client: TestClient, owner: dict[s
     client.post("/api/v1/users", json={"name": "Sam", "email": "sam@example.com", "password": PASSWORD}, headers=owner)
     owner_id = client.get("/api/v1/auth/me").json()["user"]["id"]
     staff = log_in(client, "sam@example.com")
-    assert client.get(f"/api/v1/availability?user_id={owner_id}").status_code == 403
+    # With the team calendar on (the default) they can look, but not change.
+    assert client.get(f"/api/v1/availability?user_id={owner_id}").status_code == 200
+    block = {"kind": "leave", "all_day": True, "start_date": "2030-01-07"}
+    assert client.post(f"/api/v1/availability/blocks?user_id={owner_id}", json=block, headers=staff).status_code == 403
     assert client.post(
         f"/api/v1/types?user_id={owner_id}", json=CONSULT, headers=staff
     ).status_code == 403  # fmt: skip
@@ -354,11 +357,14 @@ def test_many_customers_one_time_exactly_one_booking(
 
 
 def test_team_members_see_only_their_own(client: TestClient, owner: dict[str, str]) -> None:
+    """With the team calendar switched off."""
     from .conftest import PASSWORD, log_in
 
     add_type(client, owner)
     book(client, at(next_monday(), 10))
     client.post("/api/v1/users", json={"name": "Sam", "email": "sam@example.com", "password": PASSWORD}, headers=owner)
+    org = client.get("/api/v1/organisation").json()
+    client.put("/api/v1/organisation", json={**org, "team_calendar": "own"}, headers=owner).raise_for_status()
     log_in(client, "sam@example.com")
     assert client.get("/api/v1/bookings").json()["data"] == []
     assert client.get("/api/v1/customers").json()["data"] == []

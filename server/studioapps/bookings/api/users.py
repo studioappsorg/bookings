@@ -38,13 +38,13 @@ class UserCreate(Strict):
     email: EmailStr
     password: Annotated[str, Field(min_length=1, max_length=200)]
     """A starting password to pass on to them; they can change it after logging in."""
-    role: Literal["owner", "user"] = "user"
+    role: Literal["owner", "manager", "user"] = "user"
     time_zone: Annotated[str, Field(max_length=64)] | None = None
 
 
 class UserUpdate(Strict):
     name: Annotated[str, Field(min_length=1, max_length=200)] | None = None
-    role: Literal["owner", "user"] | None = None
+    role: Literal["owner", "manager", "user"] | None = None
     active: bool | None = None
 
 
@@ -95,7 +95,7 @@ def add_user(body: UserCreate, conn: Db, person: OwnerPrincipal) -> dict[str, An
 @router.patch("/{user_id}", summary="Change someone's name, role, or switch them off")
 def update_user(user_id: str, body: UserUpdate, conn: Db, person: OwnerPrincipal) -> dict[str, Any]:
     row = _row(conn, user_id)
-    losing_owner = row["role"] == "owner" and (body.role == "user" or body.active is False)
+    losing_owner = row["role"] == "owner" and (body.role in ("manager", "user") or body.active is False)
     if losing_owner and _owners_left(conn, user_id) == 0:
         raise ProblemError(409, "last-owner", "There must be an owner", "Make someone else an owner first.")
     changes = body.model_dump(exclude_none=True)
@@ -103,7 +103,7 @@ def update_user(user_id: str, body: UserUpdate, conn: Db, person: OwnerPrincipal
         if "name" in changes:
             conn.execute("UPDATE users SET name = ? WHERE id = ?", (changes["name"], user_id))
         if "role" in changes:
-            conn.execute("UPDATE users SET role = ? WHERE id = ?", (changes["role"], user_id))
+            people.set_role(conn, user_id, changes["role"])
         if "active" in changes:
             conn.execute("UPDATE users SET active = ? WHERE id = ?", (int(changes["active"]), user_id))
             if not changes["active"]:

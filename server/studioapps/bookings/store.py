@@ -43,6 +43,7 @@ ORGANISATION_DEFAULTS: dict[str, Any] = {
     "website": "",
     "week_starts": 1,  # 1 Monday ... 7 Sunday
     "time_format": "24h",  # or "12h"
+    "team_calendar": "everyone",  # the team see each other's calendars; or "own"
 }
 
 
