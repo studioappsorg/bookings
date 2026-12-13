@@ -46,6 +46,7 @@ PLACEHOLDERS = {
     "answers": "The customer's answers (team emails)",
     "reason": "Why it was cancelled or declined",
     "organisation": "Your organisation's name",
+    "staff": "What you call your staff, such as instructor or stylist (Settings > Business)",
 }
 
 CUSTOMER = "customer"
@@ -85,7 +86,7 @@ DEFAULTS: dict[str, dict[str, tuple[str, str]]] = {
             "\n\n{reason}\n\n{organisation}",
         ),
         "teacher_changed": (
-            "Change of teacher: {title} on {date}",
+            "Change of {staff}: {title} on {date}",
             "Hello {customer_name},\n\n{with} is now taking your {title}. Everything else stays the same.\n\n{date}"
             "\n{time} ({time_zone})\n{where}\n\nCan't come now? {manage_link}\n\n{organisation}",
         ),
@@ -215,6 +216,7 @@ def values(conn: sqlite3.Connection, ctx: Context, row: sqlite3.Row, audience: s
         "answers": shown,
         "reason": f"Reason: {row['cancel_reason']}" if row["cancel_reason"] else "",
         "organisation": org["name"],
+        "staff": store.staff_word(conn),
     }
 
 
@@ -324,7 +326,7 @@ def preview(
         "time_zone": "Australia/Perth", "where": "Where: 12 Hay Street, Perth",
         "instructions": "Parking is behind the building.", "form_link": "", "manage_link": f"{ctx.base}/manage/…",
         "booking_link": f"{ctx.base}/bookings/…", "answers": "What would you like to talk about?: My plans",
-        "reason": "", "organisation": org["name"],
+        "reason": "", "organisation": org["name"], "staff": store.staff_word(conn),
     }  # fmt: skip
     text = fill(body, sample)
     return {"subject": fill(subject, sample), "text": text, "html": render_html(text, org["accent"], None)}
@@ -425,7 +427,7 @@ def send_calendar_link(conn: sqlite3.Connection, settings: Any, account: str, us
     org = store.organisation(conn)
     webcal = "webcal://" + url.split("://", 1)[-1]
     text = (
-        f"Hello {user['name'] or 'there'},\n\nHere's your {org['name']} teaching calendar. Open this email on your"
+        f"Hello {user['name'] or 'there'},\n\nHere's your {org['name']} calendar. Open this email on your"
         " phone and tap Add to calendar: your classes appear in your calendar app and keep themselves up to"
         f" date, cover and cancellations included.\n\n{webcal}\n\nFor Google Calendar on a computer: Other"
         f" calendars, +, From URL, and paste this:\n{url}\n\nKeep the link to yourself: anyone with it can see"

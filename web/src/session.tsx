@@ -48,3 +48,12 @@ export function useSeesTeam(): boolean {
 export function useHub(): boolean {
   return Boolean(useSession().status?.hub);
 }
+
+/** What the business calls its staff (Settings › Business): "Instructor", "Stylists"… and lower-case forms. */
+export function useStaff(): { one: string; many: string; oneLower: string; manyLower: string } {
+  const org = useSession().session.organisation;
+  const one = org.staff_one || 'Team member';
+  const many = org.staff_many || 'Team members';
+  const lower = (w: string) => (w.slice(0, 2) === w.slice(0, 2).toUpperCase() && w.length > 1 && /^[A-Z]{2}/.test(w) ? w : w[0].toLowerCase() + w.slice(1));
+  return { one, many, oneLower: lower(one), manyLower: lower(many) };
+}

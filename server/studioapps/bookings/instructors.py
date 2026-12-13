@@ -85,11 +85,11 @@ def change_email(conn: sqlite3.Connection, payload: dict[str, Any]) -> tuple[sql
     mine = s["user_id"] == user["id"]
     what = payload["what"]
     if what == "cover" and mine:
-        subject = f"You're teaching {s['title']}, {start:%a} {start.day} {start:%b}"
-        lead = f"You're now teaching {s['title']} on {when}{where}" + (f", covering for {old['name']}." if old else ".")
+        subject = f"You're taking {s['title']}, {start:%a} {start.day} {start:%b}"
+        lead = f"You're now taking {s['title']} on {when}{where}" + (f", covering for {old['name']}." if old else ".")
     elif what == "cover":
-        subject = f"{s['teacher']} is teaching your {s['title']}, {start:%a} {start.day} {start:%b}"
-        lead = f"{s['teacher']} is now teaching {s['title']} on {when}{where}, so it's off your schedule."
+        subject = f"{s['teacher']} is taking your {s['title']}, {start:%a} {start.day} {start:%b}"
+        lead = f"{s['teacher']} is now taking {s['title']} on {when}{where}, so it's off your schedule."
     elif what == "cancelled":
         subject = f"Cancelled: {s['title']}, {start:%a} {start.day} {start:%b}"
         lead = f"{s['title']} on {when}{where} is cancelled." + (
@@ -148,7 +148,7 @@ def weekly_email(conn: sqlite3.Connection, user: sqlite3.Row, monday: date) -> t
             room = f", {s['room_name']}" if s["room_name"] else ""
             lines.append(f"- {start:%a} {start.day} {start:%b}, {clock(conn, start)}: {s['title']}{room}"
                          f" ({s['booked']} of {s['capacity']} booked)")  # fmt: skip
-        body = "Here's what you're teaching next week:\n\n" + "\n".join(lines)
+        body = "Here's what you're taking next week:\n\n" + "\n".join(lines)
     else:
         body = "You've no classes next week."
     subject = f"Your classes, week of {monday.day} {monday:%B}"

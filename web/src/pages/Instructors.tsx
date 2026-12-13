@@ -2,7 +2,7 @@
  * Bookings ·
  * web/src/pages/Instructors.tsx
  *
- * Instructors: who teaches what in a week, their hours this week and month, and the classes that
+ * The staff page (named by the business: Instructors, Stylists, Team members…): who takes what in a week, their hours this week and month, and the classes that
  * need cover (whoever runs them is away or switched off). A schedule, not pay.
  *
  * The owner and managers add and remove instructors here, one step each. An instructor needn't
@@ -18,7 +18,7 @@ import { useState } from 'preact/hooks';
 import { api } from '../api';
 import { FormBox } from '../box';
 import { HUB, Link } from '../router';
-import { useIsOwner, useManages, useSession } from '../session';
+import { useIsOwner, useManages, useSession, useStaff } from '../session';
 import { addDays, dateIn, formatDay, formatTime, type Hours } from '../time';
 import { Button, Checkbox, describe, EmptyState, Field, Loading, Notice, PageHeader, Select, useLoad, useSubmit } from '../ui';
 
@@ -36,6 +36,7 @@ const hoursText = (h: number) => `${h % 1 ? h.toFixed(1) : h} ${h === 1 ? 'hour'
 
 export function Instructors() {
   const { session } = useSession();
+  const staff = useStaff();
   const manages = useManages();
   const owner = useIsOwner();
   const zone = session.organisation.time_zone;
@@ -54,8 +55,8 @@ export function Instructors() {
     .then(() => reload()).catch((e: unknown) => tell('error', describe(e)));
   return (
     <>
-      <PageHeader title="Instructors" intro="Who's teaching what, and the classes that need someone to cover."
-        actions={manages ? <Button variant="primary" onClick={() => setAdding(true)}>Add instructor</Button> : undefined} />
+      <PageHeader title={staff.many} intro={`Your ${staff.manyLower}: what's on the timetable for each of them, their hours, and anything that needs cover.`}
+        actions={manages ? <Button variant="primary" onClick={() => setAdding(true)}>Add {staff.oneLower}</Button> : undefined} />
       {said && <Notice tone={said.tone}>{said.words}</Notice>}
       <Loading result={found}>{() => {
         if (found.state !== 'ready') return null;
@@ -79,14 +80,14 @@ export function Instructors() {
                 ))}</ul>
               </section>
             )}
-            {o.people.length === 0 ? <EmptyState title="No instructors yet">Add your first instructor: a name and an email is all it takes.</EmptyState> : (
+            {o.people.length === 0 ? <EmptyState title={`No ${staff.manyLower} yet`}>{`Add your first ${staff.oneLower}: a name and an email is all it takes.`}</EmptyState> : (
               <div class="instructors">
                 {o.people.map((p) => (
                   <section key={p.id} class="card">
                     <h2 class="instructor-name">{p.name}</h2>
                     <p class="muted small instructor-meta">{p.email} · {p.signs_in ? 'Signs in to Bookings' : p.invited ? 'Invited to sign in' : "Doesn't sign in"}<br />
                       {hoursText(p.hours_week)} this week · {hoursText(p.hours_month)} in {o.month}</p>
-                    {p.classes.length === 0 ? <p class="muted">No classes this week.</p> : (
+                    {p.classes.length === 0 ? <p class="muted">Nothing on the timetable this week.</p> : (
                       <ul class="plain-list">{p.classes.map((t) => (
                         <li key={t.id}><Link href={`/sessions/${t.id}`}>{t.title}</Link>
                           <span class="muted small">{when(t)}{t.room ? ` · ${t.room}` : ''} · {t.booked}/{t.capacity}{t.needs_cover ? ' · needs cover' : ''}</span></li>
@@ -105,17 +106,19 @@ export function Instructors() {
                 ))}
               </div>
             )}
-            {removing && <RemoveInstructor who={removing} team={o.people.filter((x) => x.id !== removing.id)} onClose={() => setRemoving(null)}
+            {removing && <RemoveInstructor staff={staff} who={removing} team={o.people.filter((x) => x.id !== removing.id)} onClose={() => setRemoving(null)}
               onDone={(words) => { setRemoving(null); tell('success', words); }} />}
           </>
         );
       }}</Loading>
-      {adding && <AddInstructor onClose={() => setAdding(false)} onDone={(tone, words) => { setAdding(false); tell(tone, words); }} />}
+      {adding && <AddInstructor staff={staff} onClose={() => setAdding(false)} onDone={(tone, words) => { setAdding(false); tell(tone, words); }} />}
     </>
   );
 }
 
-function AddInstructor({ onClose, onDone }: { onClose: () => void; onDone: (tone: 'success' | 'error', words: string) => void }) {
+type Staff = ReturnType<typeof useStaff>;
+
+function AddInstructor({ staff, onClose, onDone }: { staff: Staff; onClose: () => void; onDone: (tone: 'success' | 'error', words: string) => void }) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [signIn, setSignIn] = useState(false);
@@ -124,14 +127,14 @@ function AddInstructor({ onClose, onDone }: { onClose: () => void; onDone: (tone
   const { busy, error, onSubmit } = useSubmit(async () => {
     const r = await api<{ invited: boolean; problem: string }>('/instructors', 'POST', { name, email, sign_in: signIn, weekly_email: weekly, send_link: link });
     const first = name.trim().split(' ')[0];
-    const done = [`${name.trim()} is an instructor now. Put them on the timetable under Availability › Timetable.`];
+    const done = [`${name.trim()} is on the team now. Put them on the timetable under Availability › Timetable, or give them hours under Availability.`];
     if (r.invited) done.push(`StudioHub has emailed ${first} an invite to sign in.`);
     if (link && !r.problem) done.push(`Their calendar link is on its way.`);
     onDone(r.problem ? 'error' : 'success', [...done, r.problem].filter(Boolean).join(' '));
   });
   return (
-    <FormBox title="Add instructor" intro="They can teach classes straight away. Signing in is only needed if they'll use Bookings themselves."
-      action="Add instructor" busy={busy} error={error} onSubmit={onSubmit} onClose={onClose}>
+    <FormBox title={`Add ${staff.oneLower}`} intro="They can be booked straight away. Signing in is only needed if they'll use Bookings themselves."
+      action={`Add ${staff.oneLower}`} busy={busy} error={error} onSubmit={onSubmit} onClose={onClose}>
       <div class="form-grid">
         <Field label="Name" value={name} onValue={setName} required />
         <Field label="Email" type="email" value={email} onValue={setEmail} required hint="For their calendar link and emails." />
@@ -146,8 +149,8 @@ function AddInstructor({ onClose, onDone }: { onClose: () => void; onDone: (tone
   );
 }
 
-function RemoveInstructor({ who, team, onClose, onDone }: {
-  who: Instructor; team: Instructor[]; onClose: () => void; onDone: (words: string) => void;
+function RemoveInstructor({ staff, who, team, onClose, onDone }: {
+  staff: Staff; who: Instructor; team: Instructor[]; onClose: () => void; onDone: (words: string) => void;
 }) {
   const [handTo, setHandTo] = useState('');
   const [notify, setNotify] = useState(true);
@@ -166,7 +169,7 @@ function RemoveInstructor({ who, team, onClose, onDone }: {
       <Select label="Who takes their classes" value={handTo} onValue={setHandTo} options={[
         ['', 'Nobody yet: show them as needing cover'], ...team.map((t): [string, string] => [t.id, t.name]),
       ]} hint={coming ? `They have ${coming} ${coming === 1 ? 'class' : 'classes'} this week, and their timetable goes on after that.` : 'Their timetable entries move too.'} />
-      {handTo && <Checkbox label="Tell people booked about the new teacher" checked={notify} onChecked={setNotify} />}
+      {handTo && <Checkbox label={`Tell people booked about the new ${staff.oneLower}`} checked={notify} onChecked={setNotify} />}
     </FormBox>
   );
 }

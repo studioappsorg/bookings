@@ -117,12 +117,17 @@ Everyone who has booked, found by name, email or phone. Customers never need an 
 recognised by email address. Owners can **remove a customer's details** for a privacy request:
 their bookings stay, without their name, email, phone or answers.
 
-## Instructors
+## Your staff (Instructors, Stylists, Team members…)
 
-**Instructors** shows who's teaching what each week, their hours, and any class that needs cover.
-The owner and managers add and remove instructors here.
+The owner chooses what the business calls its staff in **Settings → Business → What you call your
+staff**: Team members (the default), Instructors, Teachers, Stylists, Practitioners, Therapists,
+Coaches, Trainers, Consultants, Staff, or words of your own. The menu, this page, its buttons and
+the customer email "Change of stylist" all use it. Messages can use it too, as `{staff}`.
 
-- **Add instructor:** their name and email. They can be put on the timetable straight away, and
+The staff page shows what's on the timetable for each person each week, their hours, and anything
+that needs cover. The owner and managers add and remove people here.
+
+- **Add (instructor, stylist…):** their name and email. They can be put on the timetable straight away, and
   get their calendar link (one tap on their phone puts their classes in their calendar) and, if
   ticked, next week's classes by email each Sunday. They don't need to sign in. Behind StudioHub,
   tick **Can sign in to Bookings** and StudioHub emails them an invite; they'll open Bookings only.
@@ -134,7 +139,7 @@ The owner and managers add and remove instructors here.
 ## Settings
 
 - **Organisation:** name, website, logo, booking page colour, default time zone, week start, 12 or 24-hour times.
-- **Team:** everyone who signs in, and their roles. Instructors are added on the Instructors page. Someone leaving? *Switch off* keeps their bookings.
+- **Team:** everyone who signs in, and their roles. Staff are added on the staff page (Instructors, Stylists… as you call them). Someone leaving? *Switch off* keeps their bookings.
 - **Booking page:** your links, and the code to show the booking page in your website.
 - **Email:** your SMTP service (Postmark, SMTP2GO, Mailgun, AuthSMTP or any SMTP server). *Not sent yet* lists anything still being retried.
 - **Messages:** reword any email, or switch it off. `{placeholders}` fill in the booking's details.

@@ -16,13 +16,14 @@ import { api, type TeamMember } from '../api';
 import { ask, FormBox } from '../box';
 import { ZonePicker } from '../pickers';
 import { HUB, Link } from '../router';
-import { useIsOwner, useManages, useSession } from '../session';
+import { useIsOwner, useManages, useSession, useStaff } from '../session';
 import { Button, describe, Field, Loading, Notice, Select, useLoad, useSubmit } from '../ui';
 
 const ROLE_NAMES: Record<string, string> = { owner: 'Owner', manager: 'Manager', user: 'Team member' };
 
 export function TeamTab() {
   // Behind StudioHub, people and their roles are managed there.
+  const staff = useStaff();
   const owner = useIsOwner() && !HUB;
   const { session } = useSession();
   const [team, reload] = useLoad(() => api<{ data: TeamMember[] }>('/users'));
@@ -58,7 +59,7 @@ export function TeamTab() {
           <h2>Team</h2>
           {owner && <Button variant="primary" onClick={() => setAdding(true)}>Add someone</Button>}
         </div>
-        {HUB && <p class="muted small">Add and remove instructors on the <Link href="/instructors">Instructors</Link> page. Everyone else who signs in is added in StudioHub, under People.</p>}
+        {HUB && <p class="muted small">Add and remove {staff.manyLower} on the <Link href="/instructors">{staff.many}</Link> page. Everyone else who signs in is added in StudioHub, under People.</p>}
         {added && <Notice tone="success">{added}</Notice>}
         {problem && <Notice tone="error">{problem}</Notice>}
         <Loading result={team}>

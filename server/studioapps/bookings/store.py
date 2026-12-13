@@ -46,9 +46,18 @@ ORGANISATION_DEFAULTS: dict[str, Any] = {
     "team_calendar": "everyone",  # the team see each other's calendars; or "own"
     "credit_cutoff": 120,  # minutes before a class: cancelling later uses the class from the pack
     "waitlist_offer": 120,  # minutes someone on a waiting list has to take a place that came free
+    "staff_one": "Team member",  # what the business calls its staff: Instructor, Stylist, Practitioner…
+    "staff_many": "Team members",
 }
 
 
 def organisation(conn: sqlite3.Connection) -> dict[str, Any]:
     saved = get(conn, "organisation", {}) or {}
     return {**ORGANISATION_DEFAULTS, **{k: v for k, v in saved.items() if k in ORGANISATION_DEFAULTS}}
+
+
+def staff_word(conn: sqlite3.Connection, many: bool = False, lower: bool = True) -> str:
+    """What the business calls its staff (Settings > Business): "team member", "stylists"…"""
+    org = organisation(conn)
+    word = str(org["staff_many" if many else "staff_one"] or ("Team members" if many else "Team member"))
+    return word[:1].lower() + word[1:] if lower and not word[:2].isupper() else word

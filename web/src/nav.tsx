@@ -12,7 +12,7 @@
 
 import { PanelButtons } from '@studioapps/ui';
 import { HUB, Link, usePath } from './router';
-import { useSeesTeam, useSession } from './session';
+import { useSeesTeam, useSession, useStaff } from './session';
 import { useTheme } from './theme';
 
 /** The logo. As a link it goes to the bookings screen. */
@@ -42,6 +42,7 @@ const SECTIONS: Array<{ href: string; label: string; also?: string[]; team?: boo
 ];
 
 export function AppBar() {
+  const staff = useStaff();
   const path = usePath();
   const { session, signOut } = useSession();
   const [theme, setTheme] = useTheme();
@@ -60,7 +61,7 @@ export function AppBar() {
             class={`app-bar__link${current(item.href, item.also) ? ' is-active' : ''}`}
             aria-current={current(item.href, item.also) ? 'page' : undefined}
           >
-            {item.label}
+            {item.href === '/instructors' ? staff.many : item.label}
           </Link>
         ))}
       </nav>

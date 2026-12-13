@@ -151,6 +151,9 @@ export interface Organisation {
   credit_cutoff?: number;
   /** Minutes someone on a waiting list has to take a place that came free. */
   waitlist_offer?: number;
+  /** What the business calls its staff: Instructor / Instructors, Stylist / Stylists… */
+  staff_one?: string;
+  staff_many?: string;
 }
 
 export interface Session {

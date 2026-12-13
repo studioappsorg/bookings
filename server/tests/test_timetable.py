@@ -222,7 +222,7 @@ def test_cover(client: TestClient, with_email: dict[str, str], settings: Setting
     assert covered["needs_cover"] is False and covered["user_name"] == "Hannah"
     worker.run_once(settings)
     told = [m for m in FakeSMTP.sent if m["To"] == "s1@example.com"]
-    assert len(told) == 1 and told[0]["Subject"].startswith("Change of teacher") and "Hannah" in body_of(told[0])
+    assert len(told) == 1 and told[0]["Subject"].startswith("Change of team member") and "Hannah" in body_of(told[0])
 
 
 def test_only_the_owner_changes_the_timetable(client: TestClient, owner: dict[str, str]) -> None:

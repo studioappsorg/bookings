@@ -14,6 +14,7 @@ import { Pages } from '@studioapps/ui';
 import { useState } from 'preact/hooks';
 import { api } from '../api';
 import { FormBox } from '../box';
+import { useStaff } from '../session';
 import { Button, Checkbox, Field, Loading, TextArea, useLoad, useSubmit } from '../ui';
 
 interface Template {
@@ -36,10 +37,11 @@ const NAMES: Record<string, string> = {
   rescheduled: 'Moved',
   cancelled: 'Cancelled',
   reminder: 'Reminder',
-  teacher_changed: 'Change of teacher (groups)',
+  teacher_changed: 'Change of team member (groups)',
 };
 
 export function MessagesTab() {
+  const staff = useStaff();
   const [data, reload] = useLoad(() => api<Templates>('/email/templates'));
   const [open, setOpen] = useState<string | null>(null);
   const [audience, setAudience] = useState<'customer' | 'team'>('customer');
@@ -63,7 +65,7 @@ export function MessagesTab() {
                                 onDone={() => { setOpen(null); reload(); }} />
                       )}
                           <span>
-                            <strong>{NAMES[event] ?? event}</strong>{' '}
+                            <strong>{event === 'teacher_changed' ? `Change of ${staff.oneLower} (groups)` : NAMES[event] ?? event}</strong>{' '}
                             {!t.enabled && <span class="badge">Off</span>}
                             {t.changed && <span class="badge">Your wording</span>}
                             <div class="muted small">{t.subject}</div>
@@ -84,6 +86,7 @@ export function MessagesTab() {
 function Editor({ audience, event, template, placeholders, onDone }: {
   audience: string; event: string; template: Template; placeholders: Record<string, string>; onDone: () => void;
 }) {
+  const staff = useStaff();
   const [subject, setSubject] = useState(template.subject);
   const [body, setBody] = useState(template.body);
   const [enabled, setEnabled] = useState(template.enabled);
@@ -98,7 +101,7 @@ function Editor({ audience, event, template, placeholders, onDone }: {
   };
   const show = async () => setPreview(await api(`/email/templates/${audience}/${event}/preview`, 'POST', { subject, body }));
   return (
-    <FormBox title={NAMES[event] ?? event} intro={audience === 'customer' ? 'Sent to the customer' : 'Sent to the person booked'} action="Save" busy={save.busy} error={save.error}
+    <FormBox title={event === 'teacher_changed' ? `Change of ${staff.oneLower} (groups)` : NAMES[event] ?? event} intro={audience === 'customer' ? 'Sent to the customer' : 'Sent to the person booked'} action="Save" busy={save.busy} error={save.error}
              onSubmit={save.onSubmit} onClose={onDone} close="Close"
              extra={<><Button onClick={() => void show()}>Preview</Button>{template.changed && <Button onClick={() => void reset()}>Standard words</Button>}</>}>
       {preview && (
