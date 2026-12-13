@@ -20,12 +20,12 @@ from __future__ import annotations
 import sqlite3
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Request, Response
 from pydantic import EmailStr, Field
 
 from .. import audit, people
 from ..db import transaction
-from ..deps import Db, OwnerPrincipal, UserPrincipal
+from ..deps import Account, Db, OwnerPrincipal, UserPrincipal
 from ..errors import ProblemError, not_found
 from ..schemas import Strict, normalise_email
 from .auth import check_zone
@@ -46,6 +46,10 @@ class UserUpdate(Strict):
     name: Annotated[str, Field(min_length=1, max_length=200)] | None = None
     role: Literal["owner", "manager", "user"] | None = None
     active: bool | None = None
+    class_emails: bool | None = None
+    """Email them when a class of theirs changes."""
+    weekly_email: bool | None = None
+    """Email them next week's classes on Sunday afternoon."""
 
 
 def _row(conn: sqlite3.Connection, user_id: str) -> sqlite3.Row:
@@ -104,12 +108,54 @@ def update_user(user_id: str, body: UserUpdate, conn: Db, person: OwnerPrincipal
             conn.execute("UPDATE users SET name = ? WHERE id = ?", (changes["name"], user_id))
         if "role" in changes:
             people.set_role(conn, user_id, changes["role"])
+        for key in ("class_emails", "weekly_email"):
+            if key in changes:
+                conn.execute(f"UPDATE users SET {key} = ? WHERE id = ?", (int(changes[key]), user_id))
         if "active" in changes:
             conn.execute("UPDATE users SET active = ? WHERE id = ?", (int(changes["active"]), user_id))
             if not changes["active"]:
                 conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
         audit.record(conn, person.actor, "user.changed", user_id, **changes)
     return people.public_user(_row(conn, user_id))
+
+
+@router.get("/{user_id}/calendar-link", summary="Someone's calendar link (owners and managers)")
+def calendar_link(user_id: str, request: Request, conn: Db, account: Account, person: UserPrincipal) -> dict[str, Any]:
+    """The private address of their calendar feed: their classes and bookings, kept up to date."""
+    if not person.manages and person.id != user_id:
+        raise ProblemError(403, "manager-only", "Only the owner or a manager can see someone's calendar link", None)
+    return {"url": _link(conn, request, account, _row(conn, user_id))}
+
+
+@router.post("/{user_id}/calendar-link/send", summary="Email someone their calendar link")
+def send_calendar_link(
+    user_id: str, request: Request, conn: Db, account: Account, person: UserPrincipal
+) -> dict[str, Any]:
+    """They open it on their phone and tap once: their classes appear in their calendar app."""
+    from .. import mail, notify
+
+    if not person.manages and person.id != user_id:
+        raise ProblemError(403, "manager-only", "Only the owner or a manager can send someone's calendar link", None)
+    row = _row(conn, user_id)
+    settings = request.app.state.settings
+    if not mail.configured(conn, settings):
+        raise ProblemError(409, "no-email", "Email isn't set up", "Set up sending in Settings > Email first.")
+    url = _link(conn, request, account, row)
+    notify.send_calendar_link(conn, settings, account, row, url)
+    with transaction(conn):
+        audit.record(conn, person.actor, "user.calendar_sent", user_id)
+    return {"url": url, "sent_to": row["email"]}
+
+
+def _link(conn: sqlite3.Connection, request: Request, account: str, row: sqlite3.Row) -> str:
+    import secrets
+
+    token = row["feed_token"]
+    if not token:
+        token = secrets.token_urlsafe(24)
+        with transaction(conn):
+            conn.execute("UPDATE users SET feed_token = ? WHERE id = ?", (token, row["id"]))
+    return f"{request.app.state.settings.public_url(account)}/api/v1/feeds/{token}.ics"
 
 
 @router.delete("/{user_id}", status_code=204, summary="Remove someone")

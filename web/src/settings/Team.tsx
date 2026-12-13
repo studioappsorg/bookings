@@ -16,7 +16,7 @@ import { api, type TeamMember } from '../api';
 import { ask, FormBox } from '../box';
 import { ZonePicker } from '../pickers';
 import { HUB } from '../router';
-import { useIsOwner, useSession } from '../session';
+import { useIsOwner, useManages, useSession } from '../session';
 import { Button, describe, Field, Loading, Notice, Select, useLoad, useSubmit } from '../ui';
 
 const ROLE_NAMES: Record<string, string> = { owner: 'Owner', manager: 'Manager', user: 'Team member' };
@@ -32,6 +32,19 @@ export function TeamTab() {
   const change = (id: string, patch: Record<string, unknown>) => {
     setProblem(null);
     api(`/users/${id}`, 'PATCH', patch).then(reload).catch((e: unknown) => setProblem(describe(e)));
+  };
+  const manages = useManages();
+  const isOwner = useIsOwner();
+  const [sent, setSent] = useState<string | null>(null);
+  const sendLink = async (member: TeamMember) => {
+    setProblem(null);
+    setSent(null);
+    try {
+      await api(`/users/${member.id}/calendar-link/send`, 'POST');
+      setSent(member.id);
+    } catch (e) {
+      setProblem(describe(e));
+    }
   };
   const remove = async (member: TeamMember) => {
     if (!(await ask(`Remove ${member.name}?`, 'Remove them', "This can't be undone."))) return;
@@ -52,7 +65,7 @@ export function TeamTab() {
             <Pages items={team.state === 'ready' ? team.data.data : []} row={58}>{(shown) => (
             <table class="table table--plain">
               <thead>
-                <tr><th>Name</th><th>Role</th><th>Booking page</th>{owner && <th />}</tr>
+                <tr><th>Name</th><th>Role</th><th>Booking page</th>{manages && <th>Calendar</th>}{owner && <th />}</tr>
               </thead>
               <tbody>
                 {shown.map((m) => (
@@ -64,6 +77,20 @@ export function TeamTab() {
                     </td>
                     <td>{ROLE_NAMES[m.role] ?? 'Team member'}</td>
                     <td><code>/book/{m.slug}</code></td>
+                    {manages && (
+                      <td>
+                        {m.active && <Button onClick={() => void sendLink(m)}>Send calendar link</Button>}
+                        {sent === m.id && <div class="muted small" role="status">Sent to {m.email}</div>}
+                        {isOwner && m.active && (
+                          <div class="small">
+                            <label class="inline-check"><input type="checkbox" checked={m.class_emails ?? true}
+                              onChange={(e) => change(m.id, { class_emails: e.currentTarget.checked })} /> Class change emails</label>
+                            <label class="inline-check"><input type="checkbox" checked={m.weekly_email ?? false}
+                              onChange={(e) => change(m.id, { weekly_email: e.currentTarget.checked })} /> Weekly email</label>
+                          </div>
+                        )}
+                      </td>
+                    )}
                     {owner && (
                       <td class="table__actions">
                         {m.id !== session.user.id && (

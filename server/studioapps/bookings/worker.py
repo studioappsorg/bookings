@@ -71,6 +71,8 @@ def handle(conn: sqlite3.Connection, ctx: notify.Context, item: sqlite3.Row, tra
         return notify.send(conn, ctx, item["booking_id"], "customer", "reminder")
     if item["kind"] == "waitlist":
         return notify.send_offer(conn, ctx, payload["entry_id"])
+    if item["kind"] == "instructor":
+        return notify.send_instructor(conn, ctx, payload)
     from .integrations import deliver
 
     return deliver(conn, ctx, item, payload, transport)
@@ -84,6 +86,7 @@ def periodic(conn: sqlite3.Connection, settings: Settings, account: str, transpo
         finished = credits.finished(conn)
     return {
         "places_offered": waitlist.sweep(conn),
+        "weekly_emails": notify.send_weekly(conn, notify.Context(settings, account)),
         "calendars": calendars.refresh_due(conn, settings, transport),
         "sessions_made": timetable.fill_due(conn, f"{settings.data_dir}/{account}"),
         "classes_finished": finished,

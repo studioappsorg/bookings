@@ -20,6 +20,7 @@ import { helpFor, useNextSteps } from '../sides';
 import { Account } from './Account';
 import { Availability } from './Availability';
 import { Free } from './Free';
+import { Instructors } from './Instructors';
 import { BookingDetail } from './BookingDetail';
 import { Bookings } from './Bookings';
 import { CustomerDetail, Customers } from './Customers';
@@ -41,6 +42,7 @@ const ROUTES: Array<[string, (p: Params) => JSX.Element]> = [
   ['/sessions/new', () => <Bookings key="bookings" addingSession />],
   ['/customers', () => <Customers />],
   ['/free', () => <Free />],
+  ['/instructors', () => <Instructors />],
   ['/account', () => <Account />],
   ['/account/:tab', () => <Account />],
   ['/availability', () => <Availability />],

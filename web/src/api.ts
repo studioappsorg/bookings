@@ -116,6 +116,10 @@ export interface User {
   created_at: string;
   last_login_at: string | null;
   two_factor_detail?: TwoFactor;
+  /** Email me when a class of mine changes. */
+  class_emails?: boolean;
+  /** Email me next week's classes on Sunday afternoon. */
+  weekly_email?: boolean;
 }
 
 /** What others on the team see of someone. */
@@ -130,6 +134,8 @@ export interface TeamMember {
   last_login_at?: string | null;
   signs_in_with?: string;
   two_factor?: boolean;
+  class_emails?: boolean;
+  weekly_email?: boolean;
 }
 
 export interface Organisation {

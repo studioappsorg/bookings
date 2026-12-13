@@ -27,7 +27,7 @@ from zoneinfo import ZoneInfo
 
 from . import ics, mail, store
 from .config import Settings
-from .db import parse_utc
+from .db import parse_utc, transaction
 
 PLACEHOLDERS = {
     "customer_name": "The customer's name",
@@ -380,3 +380,56 @@ def send_offer(conn: sqlite3.Connection, ctx: Context, entry_id: str) -> bool:
     mail.send(conn, ctx.settings, row["customer_email"], subject, text,
               render_html(text, org["accent"], ("Take the place", link)), account=ctx.account)  # fmt: skip
     return True
+
+
+# --------------------------------------------------------------------------- instructors
+
+
+def send_instructor(conn: sqlite3.Connection, ctx: Context, payload: dict[str, Any]) -> bool:
+    """Tell an instructor about a change to one of their classes (instructors.py)."""
+    from . import instructors
+
+    if not mail.configured(conn, ctx.settings):
+        return False
+    made = instructors.change_email(conn, payload)
+    if made is None:
+        return False
+    user, subject, text = made
+    org = store.organisation(conn)
+    link = f"{ctx.base}/sessions/{payload['session_id']}"
+    html_body = render_html(text, org["accent"], ("See the class", link))
+    mail.send(conn, ctx.settings, user["email"], subject, text, html_body, account=ctx.account)
+    return True
+
+
+def send_weekly(conn: sqlite3.Connection, ctx: Context) -> int:
+    """Next week's classes to everyone who asked for them (Sunday afternoon). Returns how many."""
+    from . import instructors
+
+    if not mail.configured(conn, ctx.settings):
+        return 0
+    org = store.organisation(conn)
+    sent = 0
+    for user, monday in instructors.weekly_due(conn):
+        subject, text = instructors.weekly_email(conn, user, monday)
+        mail.send(conn, ctx.settings, user["email"], subject, text, render_html(text, org["accent"], None),
+                  account=ctx.account)  # fmt: skip
+        with transaction(conn):
+            conn.execute("UPDATE users SET weekly_sent = ? WHERE id = ?", (monday.isoformat(), user["id"]))
+        sent += 1
+    return sent
+
+
+def send_calendar_link(conn: sqlite3.Connection, settings: Any, account: str, user: sqlite3.Row, url: str) -> None:
+    """Email someone their calendar link: one tap on a phone to subscribe."""
+    org = store.organisation(conn)
+    webcal = "webcal://" + url.split("://", 1)[-1]
+    text = (
+        f"Hello {user['name'] or 'there'},\n\nHere's your {org['name']} teaching calendar. Open this email on your"
+        " phone and tap Add to calendar: your classes appear in your calendar app and keep themselves up to"
+        f" date, cover and cancellations included.\n\n{webcal}\n\nFor Google Calendar on a computer: Other"
+        f" calendars, +, From URL, and paste this:\n{url}\n\nKeep the link to yourself: anyone with it can see"
+        f" your schedule.\n\n{org['name']}"
+    )
+    mail.send(conn, settings, user["email"], f"Your {org['name']} calendar", text,
+              render_html(text, org["accent"], ("Add to calendar", webcal)), account=account)  # fmt: skip

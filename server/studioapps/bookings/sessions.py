@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from . import audit, bookings, credits, events, waitlist
+from . import audit, bookings, credits, events, instructors, waitlist
 from .db import now, parse_utc, transaction, utc_text
 from .errors import ProblemError, not_found
 from .ids import new_id
@@ -245,6 +245,10 @@ def change(conn: sqlite3.Connection, session_id: str, request: SessionChange) ->
             if what:
                 for place in places:
                     events.booking_changed(conn, place["id"], what, by=request.actor, notify_customer=request.notify)
+            if user_id != session["user_id"]:
+                instructors.tell(conn, session_id, "cover", actor=request.actor, old_user=session["user_id"])
+            elif moved:
+                instructors.tell(conn, session_id, "moved", actor=request.actor)
             return {"over": max(0, len(places) - capacity)}
     except sqlite3.IntegrityError as error:
         raise _clash(error) from None
@@ -274,6 +278,7 @@ def cancel(conn: sqlite3.Connection, session_id: str, *, actor: str, reason: str
                 (reason, actor, now(), place["id"]),
             )
             events.booking_changed(conn, place["id"], "cancelled", by=actor, notify_customer=notify)
+        instructors.tell(conn, session_id, "cancelled", actor=actor)
         audit.record(conn, actor, "session.cancelled", session_id, reason=reason, places=len(places))
     return len(places)
 
