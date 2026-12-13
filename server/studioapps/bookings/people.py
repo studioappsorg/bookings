@@ -197,6 +197,9 @@ def public_user(row: sqlite3.Row) -> dict[str, Any]:
     user["role"] = role_of(row)
     user["two_factor"] = bool(row["two_factor"])
     user["active"] = bool(row["active"])
+    keys = row.keys()
+    user["class_emails"] = bool(row["class_emails"]) if "class_emails" in keys else True
+    user["weekly_email"] = bool(row["weekly_email"]) if "weekly_email" in keys else False
     return user
 
 

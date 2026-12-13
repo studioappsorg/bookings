@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.25.0
+
+- **Calendar links for instructors who never sign in.** In Settings > Team, the owner or a manager
+  presses **Send calendar link** beside someone: they get an email to open on their phone, tap
+  Add to calendar, and their classes and bookings appear in Apple, Google or Outlook Calendar and
+  keep themselves up to date (cover, new times, cancellations). `GET /users/{id}/calendar-link`,
+  `POST /users/{id}/calendar-link/send`.
+- **Emails when a class changes:** the instructor covering a class ("You're teaching Yin…,
+  covering for Mei"), the one handing it over, and the instructor of a class that moves or is
+  cancelled. Not for changes they made themselves. On by default; each person can turn them off
+  in My account, and the owner in Settings > Team.
+- **A weekly email** of next week's classes with how many are booked, sent on Sunday afternoon
+  (organisation time) to anyone who turns it on.
+- **Instructors** (for the owner, managers, and the team when they can see each other's
+  calendars): who's teaching what each week, hours this week and this month, and the classes
+  that need cover, each with a link to choose who covers. A schedule, not pay.
+
 ## 0.24.0
 
 - **Waiting lists.** A full class whose type has "A waiting list when it's full" ticked lets

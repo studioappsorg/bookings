@@ -15,7 +15,7 @@ import { api, type Session, type TwoFactor, type User } from '../api';
 import { ZonePicker } from '../pickers';
 import { href, HUB, usePath } from '../router';
 import { useSession } from '../session';
-import { Button, CopyText, Field, Notice, PageHeader, useSubmit } from '../ui';
+import { Button, Checkbox, CopyText, Field, Notice, PageHeader, useSubmit } from '../ui';
 
 export function Account() {
   const { session, updateUser } = useSession();
@@ -45,10 +45,12 @@ function Profile({ user, onSaved }: { user: User; onSaved: () => Promise<void> }
   const [name, setName] = useState(user.name);
   const [slug, setSlug] = useState(user.slug);
   const [zone, setZone] = useState(user.time_zone);
+  const [classEmails, setClassEmails] = useState(user.class_emails ?? true);
+  const [weekly, setWeekly] = useState(user.weekly_email ?? false);
   const [saved, setSaved] = useState(false);
   const { busy, error, onSubmit } = useSubmit(async () => {
     setSaved(false);
-    await api<User>('/me', 'PATCH', { name, slug, time_zone: zone });
+    await api<User>('/me', 'PATCH', { name, slug, time_zone: zone, class_emails: classEmails, weekly_email: weekly });
     await onSaved();
     setSaved(true);
   });
@@ -78,6 +80,10 @@ function Profile({ user, onSaved }: { user: User; onSaved: () => Promise<void> }
       <p class="small">
         Your booking page: <CopyText text={link} />
       </p>
+      <Checkbox label="Email me when a class of mine changes" hint="Cover, a new time, or cancelled. Not when you made the change."
+                checked={classEmails} onChecked={setClassEmails} />
+      <Checkbox label="Email me next week's classes" hint="On Sunday afternoon, with how many are booked."
+                checked={weekly} onChecked={setWeekly} />
       <div class="actions">
         <Button type="submit" variant="primary" busy={busy}>Save</Button>
       </div>

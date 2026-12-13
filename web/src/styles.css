@@ -805,3 +805,9 @@ tr.is-link:hover td { background: var(--ui-surface-hover); }
 @media (max-width: 640px) { .free__type { grid-template-columns: 1fr; } }
 .chip--link { text-decoration: none; color: inherit; }
 .chip--link:hover { background: var(--ui-accent); border-color: var(--ui-accent); color: #fff; }
+
+/* Team: an email choice beside each person */
+.inline-check { display: flex; align-items: center; gap: .4rem; margin-top: .3rem; min-height: 28px; }
+.instructors { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 1rem; }
+.instructors .plain-list li { display: flex; flex-direction: column; align-items: flex-start; gap: .1rem; }
+.cover { border-color: var(--warn, #b45309); }

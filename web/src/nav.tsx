@@ -12,7 +12,7 @@
 
 import { PanelButtons } from '@studioapps/ui';
 import { HUB, Link, usePath } from './router';
-import { useSession } from './session';
+import { useSeesTeam, useSession } from './session';
 import { useTheme } from './theme';
 
 /** The logo. As a link it goes to the bookings screen. */
@@ -31,9 +31,10 @@ export function Brand({ link = false }: { link?: boolean }) {
   );
 }
 
-const SECTIONS: Array<{ href: string; label: string; also?: string[] }> = [
+const SECTIONS: Array<{ href: string; label: string; also?: string[]; team?: boolean }> = [
   { href: '/', label: 'Bookings', also: ['/bookings', '/welcome'] },
   { href: '/free', label: "Who's free" },
+  { href: '/instructors', label: 'Instructors', team: true },
   { href: '/availability', label: 'Availability' },
   { href: '/types', label: 'Booking types' },
   { href: '/customers', label: 'Customers' },
@@ -44,6 +45,7 @@ export function AppBar() {
   const path = usePath();
   const { session, signOut } = useSession();
   const [theme, setTheme] = useTheme();
+  const seesTeam = useSeesTeam();
   const under = (href: string) => path === href || path.startsWith(`${href}/`);
   const current = (href: string, also: string[] = []) => (href === '/' ? path === '/' : under(href)) || also.some(under);
 
@@ -51,7 +53,7 @@ export function AppBar() {
     <header class="app-bar">
       <Brand link />
       <nav aria-label="Main" class="app-bar__nav">
-        {SECTIONS.map((item) => (
+        {SECTIONS.filter((item) => !item.team || seesTeam).map((item) => (
           <Link
             key={item.href}
             href={item.href}

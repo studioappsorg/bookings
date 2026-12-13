@@ -32,6 +32,10 @@ class Profile(Strict):
     name: Annotated[str, Field(min_length=1, max_length=200)] | None = None
     slug: Annotated[str, Field(min_length=1, max_length=40)] | None = None
     time_zone: Annotated[str, Field(max_length=64)] | None = None
+    class_emails: bool | None = None
+    """Email me when a class of mine changes (cover, a new time, cancelled)."""
+    weekly_email: bool | None = None
+    """Email me next week's classes on Sunday afternoon."""
 
 
 @router.get("", summary="Your profile")
@@ -59,7 +63,10 @@ def update_me(body: Profile, conn: Db, person: SignedIn, settings: AppSettings) 
         changes["slug"] = slug
     with transaction(conn):
         for key, value in changes.items():
-            conn.execute(f"UPDATE users SET {key} = ? WHERE id = ?", (value, person.id))
+            conn.execute(
+                f"UPDATE users SET {key} = ? WHERE id = ?",
+                (int(value) if isinstance(value, bool) else value, person.id),
+            )
         if changes:
             audit.record(conn, person.id, "profile.changed", person.id, **changes)
     return get_me(conn, person)
