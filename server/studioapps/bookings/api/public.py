@@ -24,7 +24,7 @@ from zoneinfo import ZoneInfo, available_timezones
 from fastapi import APIRouter, Query, Request, Response
 from pydantic import EmailStr, Field
 
-from .. import availability, bookings, engine, sessions, store
+from .. import availability, bookings, credits, engine, sessions, store
 from ..db import parse_utc, utc_text
 from ..deps import Db
 from ..errors import ProblemError
@@ -34,6 +34,10 @@ from ..schemas import Strict
 router = APIRouter(prefix="/public", tags=["Booking pages"])
 
 MAX_RANGE_DAYS = 42
+
+
+MEMBERS_BOOK = "/members/my/book/{session_id}"
+"""Where a class that needs a pack is booked: Members' member area, beside Bookings behind the hub."""
 
 
 def booking_throttle() -> LoginThrottle:
@@ -139,7 +143,9 @@ def _group(conn: sqlite3.Connection, slug: str) -> sqlite3.Row:
     return found
 
 
-def _public_session(row: sqlite3.Row, *, moment: datetime) -> dict[str, Any]:
+def _public_session(row: sqlite3.Row, *, moment: datetime, members: bool = False) -> dict[str, Any]:
+    """`members`: behind the hub, where a class that needs a pack is booked in the member area
+    (`members_url`)."""
     start = parse_utc(row["start_utc"])
     left = max(0, row["capacity"] - row["booked"])
     return {
@@ -157,12 +163,14 @@ def _public_session(row: sqlite3.Row, *, moment: datetime) -> dict[str, Any]:
         "open": moment + timedelta(minutes=row["min_notice"])
         <= start
         <= moment + timedelta(days=row["max_days_ahead"]),
+        "members_url": MEMBERS_BOOK.format(session_id=row["id"]) if members and row["needs_credit"] else None,
     }
 
 
 @router.get("/classes", summary="Group sessions customers can book, by date in their zone")
 def classes(
     conn: Db,
+    request: Request,
     start: date,
     days: Annotated[int, Query(ge=1, le=MAX_RANGE_DAYS)] = 7,
     tz: Annotated[str, Query(max_length=64)] = "UTC",
@@ -176,7 +184,8 @@ def classes(
     hi = datetime.combine(start + timedelta(days=days), datetime.min.time(), zone).astimezone(UTC)
     moment = datetime.now(UTC)
     rows = conn.execute(
-        "SELECT s.*, t.slug AS type_slug, t.colour, t.min_notice, t.max_days_ahead, u.name AS user_name,"
+        "SELECT s.*, t.slug AS type_slug, t.colour, t.min_notice, t.max_days_ahead, t.needs_credit,"
+        " u.name AS user_name,"
         " r.name AS room_name,"
         f" (SELECT COUNT(*) FROM bookings b WHERE b.session_id = s.id AND b.{sessions.HOLDS_PLACE}) AS booked"
         " FROM group_sessions s JOIN booking_types t ON t.id = s.type_id JOIN users u ON u.id = s.user_id"
@@ -190,7 +199,9 @@ def classes(
         if parse_utc(row["start_utc"]) > moment + timedelta(days=row["max_days_ahead"]):
             continue
         day = parse_utc(row["start_utc"]).astimezone(zone).date().isoformat()
-        by_day.setdefault(day, []).append(_public_session(row, moment=moment))
+        by_day.setdefault(day, []).append(
+            _public_session(row, moment=moment, members=credits.active(request.app.state.settings))
+        )
     return {
         "organisation": _org(conn),
         "time_zone": str(zone),
@@ -202,7 +213,8 @@ def classes(
 
 def _bookable_session(conn: sqlite3.Connection, session_id: str) -> sqlite3.Row:
     row = conn.execute(
-        "SELECT s.*, t.slug AS type_slug, t.colour, t.min_notice, t.max_days_ahead, u.name AS user_name,"
+        "SELECT s.*, t.slug AS type_slug, t.colour, t.min_notice, t.max_days_ahead, t.needs_credit,"
+        " u.name AS user_name,"
         " r.name AS room_name,"
         f" (SELECT COUNT(*) FROM bookings b WHERE b.session_id = s.id AND b.{sessions.HOLDS_PLACE}) AS booked"
         " FROM group_sessions s JOIN booking_types t ON t.id = s.type_id JOIN users u ON u.id = s.user_id"
@@ -217,11 +229,11 @@ def _bookable_session(conn: sqlite3.Connection, session_id: str) -> sqlite3.Row:
 
 
 @router.get("/sessions/{session_id}", summary="One group session, with its booking form")
-def session_page(session_id: str, conn: Db) -> dict[str, Any]:
+def session_page(session_id: str, request: Request, conn: Db) -> dict[str, Any]:
     row = _bookable_session(conn, session_id)
     kind = conn.execute("SELECT * FROM booking_types WHERE id = ?", (row["type_id"],)).fetchone()
     return {
-        **_public_session(row, moment=datetime.now(UTC)),
+        **_public_session(row, moment=datetime.now(UTC), members=credits.active(request.app.state.settings)),
         "group": _public_type(kind),
         "organisation": _org(conn),
     }
@@ -247,7 +259,14 @@ def book_place(session_id: str, body: PlaceIn, request: Request, conn: Db) -> di
         raise ProblemError(429, "too-many-bookings", "Too many bookings from here", "Please try again later.")
     if body.website:
         raise ProblemError(422, "rejected", "Your booking couldn't be made", None)
-    _bookable_session(conn, session_id)
+    session = _bookable_session(conn, session_id)
+    kind = conn.execute("SELECT * FROM booking_types WHERE id = ?", (session["type_id"],)).fetchone()
+    if credits.needs(request.app.state.settings, kind):
+        raise ProblemError(
+            409, "members-only", "Book this class in the member area",
+            "It needs a class pack or membership. Sign in to the member area to book with yours.",
+            members_url=MEMBERS_BOOK.format(session_id=session_id),
+        )  # fmt: skip
     throttle.failed(key)
     zone = _zone(body.time_zone)
     booking_id = sessions.add_place(
@@ -426,9 +445,12 @@ def manage_reschedule(token: str, body: MoveIn, conn: Db) -> dict[str, Any]:
 
 
 @router.post("/manage/{token}/cancel", summary="Cancel your booking")
-def manage_cancel(token: str, body: CancelIn, conn: Db) -> dict[str, Any]:
+def manage_cancel(token: str, body: CancelIn, request: Request, conn: Db) -> dict[str, Any]:
+    """For a class that needs a pack: cancelling before the cut-off gives the class back; later
+    uses it (`late` in the booking says which it would be)."""
     booking = bookings.by_token(conn, token)
     bookings.cancel(conn, booking["id"], actor="customer", reason=body.reason)
+    credits.settle_now(conn, request, booking["id"])
     return _manage_view(conn, bookings.get(conn, booking["id"]))
 
 

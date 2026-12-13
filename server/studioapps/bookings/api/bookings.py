@@ -19,10 +19,10 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request
 from pydantic import EmailStr, Field
 
-from .. import audit, availability, bookings, engine, search, sessions
+from .. import audit, availability, bookings, credits, engine, search, sessions
 from ..db import now, parse_utc, transaction, utc_text
 from ..deps import Db, Person, UserPrincipal
 from ..errors import ProblemError
@@ -222,12 +222,18 @@ def staff_reschedule(booking_id: str, body: MoveIn, conn: Db, person: UserPrinci
 class ReasonIn(Strict):
     reason: Annotated[str, Field(max_length=500)] = ""
     notify: bool = True
+    give_back: bool = True
+    """A place in a class that needs a pack: give its classes back (False: it uses them, as a late
+    cancel would)."""
 
 
 @router.post("/{booking_id}/cancel", summary="Cancel a booking")
-def staff_cancel(booking_id: str, body: ReasonIn, conn: Db, person: UserPrincipal) -> dict[str, Any]:
+def staff_cancel(booking_id: str, body: ReasonIn, request: Request, conn: Db, person: UserPrincipal) -> dict[str, Any]:
     _visible(conn, person, booking_id)
-    bookings.cancel(conn, booking_id, actor=person.actor, reason=body.reason, notify_customer=body.notify)
+    bookings.cancel(
+        conn, booking_id, actor=person.actor, reason=body.reason, notify_customer=body.notify, give_back=body.give_back
+    )  # fmt: skip
+    credits.settle_now(conn, request, booking_id)
     return bookings.detail(conn, booking_id)
 
 
@@ -250,9 +256,10 @@ class NoShowIn(Strict):
 
 
 @router.post("/{booking_id}/no-show", summary="Mark that the customer didn't come (or undo it)")
-def no_show(booking_id: str, body: NoShowIn, conn: Db, person: UserPrincipal) -> dict[str, Any]:
+def no_show(booking_id: str, body: NoShowIn, request: Request, conn: Db, person: UserPrincipal) -> dict[str, Any]:
     _visible(conn, person, booking_id)
     bookings.mark_no_show(conn, booking_id, actor=person.actor, no_show=body.no_show)
+    credits.settle_now(conn, request, booking_id)
     return bookings.detail(conn, booking_id)
 
 

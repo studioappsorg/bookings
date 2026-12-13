@@ -18,10 +18,10 @@ import sqlite3
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from pydantic import Field
 
-from .. import audit, bookings, sessions
+from .. import audit, bookings, credits, sessions
 from ..deps import Db, Person, UserPrincipal
 from ..errors import ProblemError
 from ..schemas import Strict
@@ -148,9 +148,14 @@ class CancelIn(Strict):
 
 
 @router.post("/{session_id}/cancel", summary="Cancel the session and every place in it")
-def cancel_session(session_id: str, body: CancelIn, conn: Db, person: UserPrincipal) -> dict[str, Any]:
+def cancel_session(
+    session_id: str, body: CancelIn, request: Request, conn: Db, person: UserPrincipal
+) -> dict[str, Any]:
     _visible(conn, person, session_id)
     count = sessions.cancel(conn, session_id, actor=person.actor, reason=body.reason, notify=body.notify)
+    settings, account = credits.account_of(request)
+    if account:
+        credits.settle(conn, settings, account)
     return {**sessions.detail(conn, session_id), "places_cancelled": count}
 
 
@@ -162,15 +167,20 @@ class PlaceIn(Strict):
     """Add them even though the session is full."""
     notify: bool = True
     """Email them their confirmation."""
+    use_credit: bool = True
+    """For a class that needs a pack: hold one of their classes. False books it without one."""
 
 
 @router.post("/{session_id}/places", status_code=201, summary="Give someone a place")
-def add_place(session_id: str, body: PlaceIn, conn: Db, person: UserPrincipal) -> dict[str, Any]:
-    """Cancel a place, or mark a no-show, as for any booking (/bookings/{id}/...)."""
+def add_place(session_id: str, body: PlaceIn, request: Request, conn: Db, person: UserPrincipal) -> dict[str, Any]:
+    """Cancel a place, or mark a no-show, as for any booking (/bookings/{id}/...). For a class
+    that needs a pack, 409 `no-credit` (with the packs that would do) when they have no classes
+    left: book again with `use_credit: false` to give them the place anyway."""
     _visible(conn, person, session_id)
     zone = check_zone(body.customer.time_zone) if body.customer.time_zone else ""
-    booking_id = sessions.add_place(
+    booking_id = credits.staff_place(
         conn,
+        request,
         sessions.NewPlace(
             session_id=session_id,
             customer=bookings.CustomerIn(
@@ -186,5 +196,6 @@ def add_place(session_id: str, body: PlaceIn, conn: Db, person: UserPrincipal) -
             staff_notes=body.staff_notes,
             notify_customer=body.notify,
         ),
+        use_credit=body.use_credit,
     )
     return bookings.detail(conn, booking_id)

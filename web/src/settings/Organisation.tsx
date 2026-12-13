@@ -12,12 +12,13 @@
 import { useState } from 'preact/hooks';
 import { api, type Organisation, type Session } from '../api';
 import { ZonePicker } from '../pickers';
-import { useSession } from '../session';
+import { useHub, useSession } from '../session';
 import { Button, Field, Notice, Select, useSubmit } from '../ui';
 
 export function OrganisationTab() {
   const { session, updateUser } = useSession();
   const [org, setOrg] = useState<Organisation>(session.organisation);
+  const hub = useHub();
   const [saved, setSaved] = useState(false);
   const set = (patch: Partial<Organisation>) => setOrg({ ...org, ...patch });
   const { busy, error, onSubmit } = useSubmit(async () => {
@@ -72,6 +73,15 @@ export function OrganisationTab() {
           ['own', 'Each team member sees only their own (the owner and managers see everyone\'s)'],
         ]}
       />
+      {hub && <Select
+        label="Classes that need a pack: cancelling gives the class back until"
+        value={String(org.credit_cutoff ?? 120)}
+        onValue={(v) => set({ credit_cutoff: Number(v) })}
+        options={[...new Set([0, 60, 120, 180, 240, 720, 1440, org.credit_cutoff ?? 120])].sort((a, b) => a - b).map((m): [string, string] => [
+          String(m), m === 0 ? 'The class starts' : m < 60 ? `${m} minutes before` : m % 60 === 0 ? `${m / 60} ${m === 60 ? 'hour' : 'hours'} before` : `${m} minutes before`,
+        ])}
+        hint="Cancelling later, or not coming, uses the class. You can give it back by hand."
+      />}
       <div class="actions"><Button type="submit" variant="primary" busy={busy}>Save</Button></div>
     </form>
   );
