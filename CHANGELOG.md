@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.26.0
+
+- **The demo loads classes that need packs.** Demo's class types can say `needs_credit`, and each
+  place what happened to its class (`credit`: held, used, returned or waived) with the same name
+  Members uses for it, so the roster and Members agree.
+- **And waiting lists**: people waiting for a full class, and a place offered to the first in line.
+- **And instructors' calendars**: every team member gets a calendar link, and those Demo picks get
+  the weekly email of next week's classes.
+
 ## 0.25.0
 
 - **Calendar links for instructors who never sign in.** In Settings > Team, the owner or a manager

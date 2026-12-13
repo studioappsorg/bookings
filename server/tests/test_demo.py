@@ -91,3 +91,29 @@ def test_only_into_an_empty_account_unless_replacing(app: TestClient, behind: Se
     assert count(behind, "SELECT COUNT(*) FROM users WHERE password_hash = '!demo'") == len(DOC["records"]["team"]) - 1
     assert app.post(LOAD, json=body()).status_code == 401
     assert app.post(LOAD, json=body(format=2, replace=True), headers=signed()).status_code == 422
+
+
+def test_classes_that_need_packs_their_places_and_waiting_lists(app: TestClient, behind: Settings) -> None:
+    provision(app)
+    records = {**DOC["records"]}
+    records["types"] = [{**t, "needs_credit": True} if t["kind"] == "group" else t for t in records["types"]]
+    records["team"] = [{**m, "weekly_email": m["key"] == "priya"} for m in records["team"]]
+    future = next(s for s in records["sessions"] if s["start"] > "2026-12-20")
+    first, second = records["places"][0], records["places"][1]
+    records["places"] = [{**first, "credit": "used", "credit_ref": "demo-p-00001"},
+                         {**second, "credit": "waived"}, *records["places"][2:]]  # fmt: skip
+    records["waitlist"] = [
+        {"key": "w-1", "session": future["key"], "customer": "daniel", "status": "offered"},
+        {"key": "w-2", "session": future["key"], "customer": records["customers"][1]["key"]},
+    ]
+    r = app.post(LOAD, json=body(records=records), headers=signed())
+    assert r.status_code == 200, r.text
+    assert r.json()["counts"]["waitlist"] == 2
+    assert count(behind, "SELECT COUNT(*) FROM booking_types WHERE kind = 'group' AND needs_credit = 1") > 0
+    assert count(behind, "SELECT COUNT(*) FROM bookings WHERE credit = 'used' AND credit_ref = 'demo-p-00001'") == 1
+    assert count(behind, "SELECT COUNT(*) FROM bookings WHERE credit = 'waived'") == 1
+    assert count(behind, "SELECT COUNT(*) FROM waitlist WHERE status = 'offered' AND offer_until IS NOT NULL") == 1
+    assert count(behind, "SELECT COUNT(*) FROM users WHERE feed_token IS NOT NULL") >= len(records["team"])
+    assert count(behind, "SELECT COUNT(*) FROM users WHERE weekly_email = 1") == 1
+    again = app.post(LOAD, json=body(records=records, replace=True), headers=signed())
+    assert again.status_code == 200 and count(behind, "SELECT COUNT(*) FROM waitlist") == 2
