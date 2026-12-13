@@ -25,7 +25,7 @@ import { LOCATION, notice, NOTICE_CHOICES, QUESTION } from '../labels';
 import { href, Link, navigate } from '../router';
 import { ask } from '../box';
 import { sidesChanged } from '../sides';
-import { useIsOwner, useSession } from '../session';
+import { useHub, useIsOwner, useSession } from '../session';
 import { duration } from '../time';
 import { Button, Checkbox, CopyText, describe, EmptyState, Field, Loading, Notice, PageHeader, Select, TextArea, useLoad } from '../ui';
 
@@ -106,7 +106,7 @@ const DEFAULTS: BookingTypeFields = {
   max_days_ahead: 60, slot_interval: null, daily_cap: null, schedule_id: null, requires_approval: false,
   questions: [], instructions: '', form_link: '', newsletter: false, reminders: [1440], allow_cancel: true,
   allow_reschedule: true, change_notice: 1440, active: true, hidden: false, kind: 'appointment', capacity: 10,
-  waitlist: true,
+  waitlist: true, needs_credit: false, credit_kind: 'class', credit_cost: 1,
 };
 
 const COLOURS = ['#2f7a68', '#3b7dd8', '#7b5cc4', '#c4507a', '#d17a2f', '#8a8f2f', '#4a5568'];
@@ -138,6 +138,7 @@ function TypeForm({ existing, onClose, onSaved }: { existing: BookingType | null
   const [schedules] = useLoad(() => api<Availability>(`/availability${query}`), [query]);
   const set = (patch: Partial<BookingTypeFields>) => setFields({ ...fields, ...patch });
   const group = fields.kind === 'group';
+  const hub = useHub();
   const last = step === STEPS.length - 1;
   const go = (n: number) => {
     setStep(n);
@@ -228,6 +229,12 @@ function TypeForm({ existing, onClose, onSaved }: { existing: BookingType | null
                      hint="A session in a smaller room gets fewer." />
               <Checkbox label="A waiting list when it's full" hint="The first in line gets a cancelled place."
                         checked={fields.waitlist} onChecked={(waitlist) => set({ waitlist })} />
+              {hub && <Checkbox label="Needs a pack or membership"
+                        hint="People book it in the member area with a class from their pack or membership (Members). Cancelling in time gives the class back."
+                        checked={fields.needs_credit} onChecked={(needs_credit) => set({ needs_credit })} />}
+              {hub && fields.needs_credit && <Field label="Classes each place uses" type="number" value={String(fields.credit_cost)}
+                     onValue={(v) => set({ credit_cost: Math.max(1, Math.min(20, Number(v) || 1)) })}
+                     hint="Usually 1. A workshop could use 2." />}
             </>}
             {!group && <div class="field">
               <span>Customers may also choose</span>

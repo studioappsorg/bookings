@@ -13,7 +13,7 @@
 
 import { Modal, Pages, Steps, Tabs } from '@studioapps/ui';
 import { useState } from 'preact/hooks';
-import { api, type Booking, type BookingType, type GroupSession, type Room, type TeamMember } from '../api';
+import { api, ApiError, type Booking, type BookingType, type GroupSession, type Room, type TeamMember } from '../api';
 import { ask, FormBox } from '../box';
 import { LOCATION, STATUS } from '../labels';
 import { Link, navigate, usePath } from '../router';
@@ -88,7 +88,18 @@ function People({ s, zone, onChanged }: { s: GroupSession; zone: string; onChang
     api(`/bookings/${b.id}/${what}`, 'POST', body).then(onChanged).catch((e: unknown) => setProblem(describe(e)));
   };
   const cancel = async (b: Booking) => {
+    if (b.credit === 'held') {
+      const back = await ask(`Cancel ${b.customer_name}'s place?`, 'Yes, cancel it',
+        'They get an email saying so, and the class goes back to their pack.');
+      if (back) act(b, 'cancel', { notify: true, give_back: true });
+      return;
+    }
     if (await ask(`Cancel ${b.customer_name}'s place?`, 'Yes, cancel it', 'They get an email saying so.')) act(b, 'cancel', { notify: true });
+  };
+  const lateCancel = async (b: Booking) => {
+    if (await ask(`Cancel ${b.customer_name}'s place as a late cancel?`, 'Yes, the class is used', 'Their class is used, as when someone cancels after the cut-off. They get an email saying the place is cancelled.')) {
+      act(b, 'cancel', { notify: true, give_back: false });
+    }
   };
   return (
     <section class="card">
@@ -120,12 +131,14 @@ function People({ s, zone, onChanged }: { s: GroupSession; zone: string; onChang
                   <td>
                     {b.status !== 'confirmed' && <span class={`badge badge--${b.status}`}>{STATUS[b.status]}</span>}
                     {b.over && active && <span class="badge">Over the limit</span>}
+                    {b.credit && <span class="badge" title="Their class pack or membership">{CREDIT[b.credit]}</span>}
                   </td>
                   <td class="row-actions">
                     {s.can_change !== false && started && (b.status === 'confirmed' || b.status === 'no_show') && (
                       <Button onClick={() => act(b, 'no-show', { no_show: b.status !== 'no_show' })}>{b.status === 'no_show' ? 'They did come' : "Didn't come"}</Button>
                     )}
                     {s.can_change !== false && active && !started && <Button variant="danger" onClick={() => void cancel(b)}>Cancel place</Button>}
+                    {s.can_change !== false && active && !started && b.credit === 'held' && <Button onClick={() => void lateCancel(b)}>Cancel, class used</Button>}
                   </td>
                 </tr>
               );
@@ -138,6 +151,11 @@ function People({ s, zone, onChanged }: { s: GroupSession; zone: string; onChang
   );
 }
 
+const CREDIT: Record<string, string> = {
+  held: 'Using a class', use: 'Class used', used: 'Class used', return: 'Class given back', returned: 'Class given back',
+  waived: 'No class used',
+};
+
 function AddPerson({ s, onDone, onClose }: { s: GroupSession; onDone: () => void; onClose: () => void }) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -146,8 +164,18 @@ function AddPerson({ s, onDone, onClose }: { s: GroupSession; onDone: () => void
   const [notify, setNotify] = useState(true);
   const full = s.booked >= s.capacity;
   const [over, setOver] = useState(false);
+  const [noClass, setNoClass] = useState<{ packs: Array<{ name: string }> } | null>(null);
+  const [free, setFree] = useState(false);
   const { busy, error, onSubmit } = useSubmit(async () => {
-    await api(`/sessions/${s.id}/places`, 'POST', { customer: { name, email, phone }, staff_notes: notes, notify, over });
+    try {
+      await api(`/sessions/${s.id}/places`, 'POST', { customer: { name, email, phone }, staff_notes: notes, notify, over, use_credit: !free });
+    } catch (e) {
+      if (e instanceof ApiError && e.type.endsWith('/no-credit')) {
+        setNoClass({ packs: (e.body?.packs as Array<{ name: string }> | undefined) ?? [] });
+        return;
+      }
+      throw e;
+    }
     onDone();
   });
   return (
@@ -160,6 +188,11 @@ function AddPerson({ s, onDone, onClose }: { s: GroupSession; onDone: () => void
       </div>
       <TextArea label="Notes, just for your team" value={notes} onValue={setNotes} rows={2} />
       {full && <Checkbox label="Add them anyway, over the limit" checked={over} onChecked={setOver} />}
+      {noClass && <Notice tone="error">
+        {email} has no classes left to book with.{noClass.packs.length > 0 && ` They can buy one in the member area: ${noClass.packs.map((p) => p.name).join(', ')}.`}
+      </Notice>}
+      {noClass && <Checkbox label="Give them the place without using a class" hint="Recorded on the place. Their pack isn't touched."
+                            checked={free} onChecked={setFree} />}
       <Checkbox label="Email them a confirmation" checked={notify} onChecked={setNotify} />
     </FormBox>
   );

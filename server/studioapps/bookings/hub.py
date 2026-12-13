@@ -59,6 +59,7 @@ from .config import APP_FOLDER, Settings
 from .db import connect, transaction
 from .errors import ProblemError, problems
 from .home import STATS as HOME_STATS
+from .hubanswers import ANSWERS
 from .twofactor import TRUST_COOKIE
 
 log = logging.getLogger("bookings")
@@ -119,6 +120,9 @@ MANIFEST: dict[str, Any] = {
     ],
     # Contract 2: what StudioHub's automations can ask Bookings to do (automation.py).
     "actions": MANIFEST_ACTIONS,
+    # What Members may ask it straight away, through the hub, for booking in the member area
+    # (hubanswers.py).
+    "answers": ANSWERS,
 }
 
 HUB_ACCOUNT: contextvars.ContextVar[str | None] = contextvars.ContextVar("hub_account", default=None)
@@ -619,6 +623,24 @@ def studio_router(settings: Settings, keys: HubKeys) -> APIRouter:
         reset = HUB_ACCOUNT.set(account)
         try:
             return hubactions.perform(conn, idempotency_key, action, body, do, claims)
+        finally:
+            HUB_ACCOUNT.reset(reset)
+            conn.close()
+
+    @router.post("/accounts/{account}/answers/{question}")
+    def answer(
+        account: str,
+        question: str,
+        body: dict[str, Any],
+        claims: dict[str, Any] = Depends(hub_call),  # noqa: B008  (a closure: Annotated can't name it)
+    ) -> dict[str, Any]:
+        """Another app asking, through the hub (hubanswers.py). `from` names it."""
+        from . import hubanswers
+
+        conn = _open(settings, account)
+        reset = HUB_ACCOUNT.set(account)
+        try:
+            return hubanswers.answer(conn, question, body, str(claims.get("from") or ""))
         finally:
             HUB_ACCOUNT.reset(reset)
             conn.close()

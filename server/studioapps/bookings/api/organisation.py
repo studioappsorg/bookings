@@ -39,6 +39,9 @@ class Organisation(Strict):
     team_calendar: Literal["everyone", "own"] = "everyone"
     """Whether team members see everyone's bookings, classes and free times, or only their own.
     The owner and managers always see everyone's."""
+    credit_cutoff: Annotated[int, Field(ge=0, le=60 * 24 * 7)] = 120
+    """Minutes before a class that needs a pack: cancelling earlier gives the class back; later
+    (or not coming) uses it. Staff can give it back by hand."""
 
     @field_validator("accent")
     @classmethod

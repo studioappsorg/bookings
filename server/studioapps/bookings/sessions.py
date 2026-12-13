@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from . import audit, bookings, events
+from . import audit, bookings, credits, events
 from .db import now, parse_utc, transaction, utc_text
 from .errors import ProblemError, not_found
 from .ids import new_id
@@ -266,6 +266,7 @@ def cancel(conn: sqlite3.Connection, session_id: str, *, actor: str, reason: str
             f"SELECT id FROM bookings WHERE session_id = ? AND {HOLDS_PLACE}", (session_id,)
         ).fetchall()
         for place in places:
+            credits.decide(conn, place["id"], "return")
             conn.execute(
                 "UPDATE bookings SET status = 'cancelled', cancel_reason = ?, cancelled_by = ?,"
                 " sequence = sequence + 1, updated_at = ? WHERE id = ?",
@@ -288,6 +289,12 @@ class NewPlace:
     staff_notes: str = ""
     newsletter: bool = False
     notify_customer: bool = True
+    booking_id: str = ""
+    """Set when classes were held for it first, with this as their ref."""
+    credit: str = ""
+    """'held' (classes held in Members under `credit_ref`) or 'waived' (staff: no class used)."""
+    credit_ref: str = ""
+    credit_count: int = 0
 
 
 def add_place(conn: sqlite3.Connection, request: NewPlace, moment: datetime | None = None) -> str:
@@ -301,7 +308,7 @@ def add_place(conn: sqlite3.Connection, request: NewPlace, moment: datetime | No
             if parse_utc(session["end_utc"]) <= moment:
                 raise ProblemError(409, "finished", "This session has finished", None)
             kind = conn.execute("SELECT * FROM booking_types WHERE id = ?", (session["type_id"],)).fetchone()
-            customer = request.actor == "customer"
+            customer = request.actor in ("customer", "member")
             if customer and (kind is None or not kind["active"]):
                 raise ProblemError(410, "not-bookable", "This can't be booked at the moment", None)
             if customer and kind is not None:
@@ -323,13 +330,13 @@ def add_place(conn: sqlite3.Connection, request: NewPlace, moment: datetime | No
                 raise ProblemError(
                     409, "already-booked", f"{request.customer.name.strip()} already has a place in this session", None
                 )
-            booking_id = new_id("booking")
+            booking_id = request.booking_id or new_id("booking")
             stamp = now()
             conn.execute(
                 "INSERT INTO bookings (id, type_id, user_id, customer_id, session_id, title, start_utc, end_utc,"
                 " status, location_kind, location_value, customer_tz, answers, staff_notes, manage_token,"
-                " created_by, newsletter, over, created_at, updated_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " created_by, newsletter, over, credit, credit_ref, credit_count, created_at, updated_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     booking_id,
                     session["type_id"],
@@ -348,6 +355,9 @@ def add_place(conn: sqlite3.Connection, request: NewPlace, moment: datetime | No
                     request.actor,
                     int(request.newsletter and kind is not None and bool(kind["newsletter"])),
                     int(over and count >= session["capacity"]),
+                    request.credit,
+                    request.credit_ref,
+                    request.credit_count,
                     stamp,
                     stamp,
                 ),

@@ -86,6 +86,11 @@ class TypeIn(Strict):
     """Groups: places in each session, unless a session or its room says fewer."""
     waitlist: bool = True
     """Groups: people can wait for a place when a session is full."""
+    needs_credit: bool = False
+    """Groups, behind StudioHub with Members: a place needs a pack or membership, and holds
+    `credit_cost` of the person's `credit_kind` credits."""
+    credit_kind: Annotated[str, Field(pattern=r"^[a-z][a-z0-9-]{0,29}$")] = "class"
+    credit_cost: Annotated[int, Field(ge=1, le=20)] = 1
 
     @field_validator("form_link")
     @classmethod
@@ -108,6 +113,8 @@ class TypeIn(Strict):
             self.durations, self.requires_approval, self.allow_reschedule = [], False, False
             if self.location_kind == "ask":
                 raise ValueError("A group meets in one place: give the address, phone number or meeting link")
+        else:
+            self.needs_credit = False
         ids = [q.id for q in self.questions]
         if len(ids) != len(set(ids)):
             raise ValueError("Each question needs its own id")
@@ -145,9 +152,15 @@ COLUMNS = [
     "kind",
     "capacity",
     "waitlist",
+    "needs_credit",
+    "credit_kind",
+    "credit_cost",
 ]
 JSON_COLUMNS = {"durations", "questions", "reminders"}
-BOOL_COLUMNS = {"requires_approval", "newsletter", "allow_cancel", "allow_reschedule", "active", "hidden", "waitlist"}
+BOOL_COLUMNS = {
+    "requires_approval", "newsletter", "allow_cancel", "allow_reschedule", "active", "hidden", "waitlist",
+    "needs_credit",
+}  # fmt: skip
 
 
 def serialise(row: sqlite3.Row) -> dict[str, Any]:

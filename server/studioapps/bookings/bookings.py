@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from . import audit, availability, events, store
+from . import audit, availability, credits, events, store
 from .db import now, parse_utc, transaction, utc_text
 from .errors import ProblemError, not_found
 from .ids import new_id
@@ -251,6 +251,8 @@ def customer_may_change(conn: sqlite3.Connection, booking: sqlite3.Row, what: st
         return "Please contact us to change this booking."
     if booking["session_id"] and what == "reschedule":
         return "A place in a group can't be moved; cancel it and book another session."
+    if what == "cancel" and booking["credit"] == "held":
+        return None  # up to the start: early gives the class back, late uses it (credits.py)
     if not kind[f"allow_{what}"]:
         action = "cancellation" if what == "cancel" else "rescheduling"
         return f"Online {action} isn't available for this booking; please contact us."
@@ -324,11 +326,14 @@ def cancel(
     moment: datetime | None = None,
     notify_customer: bool = True,
     also: Also | None = None,
+    give_back: bool | None = None,
 ) -> None:
+    """`give_back`: staff choosing whether a place's classes come back (default yes). A customer
+    or member gets them back when cancelling before the organisation's cut-off."""
     moment = moment or datetime.now(UTC)
     with transaction(conn):
         booking = get(conn, booking_id)
-        if actor == "customer":
+        if actor in ("customer", "member"):
             why = customer_may_change(conn, booking, "cancel", moment)
             if why:
                 raise ProblemError(409, "cant-change", "This booking can't be cancelled online", why)
@@ -339,6 +344,7 @@ def cancel(
             " updated_at = ? WHERE id = ?",
             (reason.strip()[:500], actor, now(), booking_id),
         )
+        credits.on_cancel(conn, booking, actor, moment, give_back)
         audit.record(conn, actor, "booking.cancelled", booking_id, reason=reason)
         events.booking_changed(conn, booking_id, "cancelled", by=actor, notify_customer=notify_customer)
         if also is not None:
@@ -369,6 +375,8 @@ def mark_no_show(conn: sqlite3.Connection, booking_id: str, *, actor: str, no_sh
         if parse_utc(booking["start_utc"]) > datetime.now(UTC):
             raise ProblemError(409, "not-yet", "It hasn't happened yet", None)
         conn.execute("UPDATE bookings SET status = ?, updated_at = ? WHERE id = ?", (wanted, now(), booking_id))
+        if no_show:
+            credits.decide(conn, booking_id, "use")
         audit.record(conn, actor, "booking.no_show" if no_show else "booking.showed", booking_id)
         if no_show:
             events.booking_changed(conn, booking_id, "no_show", by=actor, notify_customer=False)
@@ -401,6 +409,9 @@ def serialise(row: sqlite3.Row) -> dict[str, Any]:
     out["newsletter"] = bool(row["newsletter"])
     out["session_id"] = row["session_id"]
     out["over"] = bool(row["over"])
+    if "credit" in keys:
+        out["credit"] = row["credit"]
+        out["credit_count"] = row["credit_count"]
     for extra in ("user_name", "user_tz", "customer_name", "customer_email", "customer_phone", "colour", "type_slug"):
         if extra in keys:
             out[extra] = row[extra]

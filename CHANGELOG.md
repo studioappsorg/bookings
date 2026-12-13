@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.23.0
+
+- **Classes that need a pack or membership** (behind StudioHub 0.12.0, with Members 0.8.0): tick
+  it on a group type, under "Places in each session", and say how many classes a place uses
+  (usually 1).
+  - **Members book them in the member area**, signed in there, with a class from their pack.
+    Bookings' public timetable sends people there to book them.
+  - **Staff adding someone** hold a class from their pack. With none left, Bookings says so and
+    names the packs that would do; tick "Give them the place without using a class" to add them
+    anyway.
+  - **Cancelling** before the cut-off gives the class back; later, or not coming, uses it; a class
+    that ends uses everyone's who came. Staff cancel with the class given back, or choose
+    "Cancel, class used". A cancelled session gives everyone's back. The roster shows each place's
+    class ("Using a class", "Class used", "Class given back", "No class used").
+  - **The cut-off** is in Settings > Organisation: 2 hours before the class unless changed.
+  - Members is told straight away, and again by the background worker if it couldn't be reached.
+- **Members asks Bookings** through the hub (`answers`): `classes.upcoming`, `classes.session`,
+  `classes.book`, `classes.cancel`, `classes.mine`.
+
 ## 0.22.0
 
 - **Who's free**, a new page for whoever takes the call: pick a day and see everyone who can be

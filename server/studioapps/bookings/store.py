@@ -44,6 +44,7 @@ ORGANISATION_DEFAULTS: dict[str, Any] = {
     "week_starts": 1,  # 1 Monday ... 7 Sunday
     "time_format": "24h",  # or "12h"
     "team_calendar": "everyone",  # the team see each other's calendars; or "own"
+    "credit_cutoff": 120,  # minutes before a class: cancelling later uses the class from the pack
 }
 
 

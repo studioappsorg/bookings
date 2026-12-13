@@ -141,6 +141,8 @@ export interface Organisation {
   week_starts: number;
   time_format: '24h' | '12h';
   team_calendar?: 'everyone' | 'own';
+  /** Minutes before a class that needs a pack: cancelling later uses the class. */
+  credit_cutoff?: number;
 }
 
 export interface Session {
@@ -266,6 +268,11 @@ export interface BookingTypeFields {
   capacity: number;
   /** Groups: people can wait for a place when a session is full. */
   waitlist: boolean;
+  /** Groups, behind StudioHub with Members: a place needs a pack or membership. */
+  needs_credit: boolean;
+  credit_kind: string;
+  /** How many classes from the pack each place uses. */
+  credit_cost: number;
 }
 
 export interface BookingType extends BookingTypeFields {
@@ -322,6 +329,9 @@ export interface Booking {
   /** Staff booked this place past the session's limit. */
   over: boolean;
   history?: History[];
+  /** A place in a class that needs a pack: what happened to its classes. */
+  credit?: '' | 'held' | 'use' | 'used' | 'return' | 'returned' | 'waived';
+  credit_count?: number;
 }
 
 export type History = { id: number; at: string; actor: string; actor_name: string | null; action: string; detail: Record<string, unknown> };

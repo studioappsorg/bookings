@@ -37,6 +37,8 @@ interface PublicSession {
   places_left: number;
   full: boolean;
   open: boolean;
+  /** Needs a pack or membership: booked in the member area, signed in there. */
+  members_url?: string | null;
 }
 
 interface Week {
@@ -109,7 +111,9 @@ export function ClassesPage({ group }: { group?: string }) {
                             : !s.open ? <span class="muted small">Closed</span>
                             : <>
                                 <span class="muted small">{s.places_left} {s.places_left === 1 ? 'place' : 'places'} left</span>
-                                <Link class="btn btn--primary" href={`/book/session/${s.id}${suffix}`}>Book</Link>
+                                {s.members_url
+                                  ? <a class="btn btn--primary" href={s.members_url} target="_top">Book</a>
+                                  : <Link class="btn btn--primary" href={`/book/session/${s.id}${suffix}`}>Book</Link>}
                               </>}
                         </span>
                       </div>
@@ -180,6 +184,11 @@ export function SessionBooking({ id }: { id: string }) {
             <Notice>This class is full. <Link href={`/book/classes/${s.type_slug}${suffix}`}>See other times</Link>.</Notice>
           ) : !s.open ? (
             <Notice>Booking for this class has closed.</Notice>
+          ) : s.members_url ? (
+            <div class="public__members">
+              <p>This class needs a class pack or membership. Sign in to the member area to book it with yours, or to buy one.</p>
+              <a class="btn btn--primary" href={s.members_url} target="_top">Book in the member area</a>
+            </div>
           ) : (
             <PlaceForm id={s.id} kind={kind} zone={zone} onBooked={setToken} onFull={reload} />
           )}

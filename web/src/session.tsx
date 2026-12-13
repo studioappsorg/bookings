@@ -43,3 +43,8 @@ export function useSeesTeam(): boolean {
   const { session } = useSession();
   return useManages() || session.organisation.team_calendar !== 'own';
 }
+
+/** Behind StudioHub (where classes can need a pack from Members). */
+export function useHub(): boolean {
+  return Boolean(useSession().status?.hub);
+}
