@@ -155,6 +155,13 @@ def weekly_email(conn: sqlite3.Connection, user: sqlite3.Row, monday: date) -> t
     return subject, f"Hello {user['name'] or 'there'},\n\n{body}\n\n{org['name']}"
 
 
+def _signs_in(u: sqlite3.Row) -> bool:
+    """Behind StudioHub: they have a hub sign-in. On its own: they have a password."""
+    from .people import NO_LOCAL_PASSWORD
+
+    return bool(u["hub_user_id"]) or (u["signs_in_with"] == "password" and u["password_hash"] != NO_LOCAL_PASSWORD)
+
+
 def overview(conn: sqlite3.Connection, monday: date) -> dict[str, Any]:
     """The Instructors view for the week starting `monday` (organisation time)."""
     zone = _zone(conn)
@@ -192,7 +199,9 @@ def overview(conn: sqlite3.Connection, monday: date) -> dict[str, Any]:
         people.append({"id": u["id"], "name": u["name"], "email": u["email"], "classes": mine,
                        "hours_week": hours(week, u["id"]), "hours_month": hours(month, u["id"]),
                        "weekly_email": bool(u["weekly_email"]), "class_emails": bool(u["class_emails"]),
-                       "has_link": bool(u["feed_token"])})  # fmt: skip
+                       "has_link": bool(u["feed_token"]), "role": u["role"],
+                       "signs_in": _signs_in(u),
+                       "invited": bool(u["invited_at"]) and not u["hub_user_id"]})  # fmt: skip
     return {
         "week": monday.isoformat(), "time_zone": str(zone), "month": f"{monday:%B}",
         "people": [p for p in people if p["classes"] or p["hours_month"]] + [

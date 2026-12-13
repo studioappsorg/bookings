@@ -15,7 +15,7 @@ import { useState } from 'preact/hooks';
 import { Button, Notice, TextArea } from './ui';
 
 /** A form in a box. `extra` goes beside Cancel, away from the main button. */
-export function FormBox({ title, intro, action, busy, disabled, error, extra, close = 'Cancel', onSubmit, onClose, children }: {
+export function FormBox({ title, intro, action, busy, disabled, error, extra, close = 'Cancel', danger = false, onSubmit, onClose, children }: {
   title: string;
   intro?: ComponentChildren;
   /** The main button's words. */
@@ -26,6 +26,8 @@ export function FormBox({ title, intro, action, busy, disabled, error, extra, cl
   extra?: ComponentChildren;
   /** Words for going back. */
   close?: string;
+  /** The main button takes something away: red. */
+  danger?: boolean;
   onSubmit: (event: Event) => void;
   onClose: () => void;
   children: ComponentChildren;
@@ -40,7 +42,7 @@ export function FormBox({ title, intro, action, busy, disabled, error, extra, cl
           </div>
         </div>
         <div class="ui-modal__foot">
-          <Button type="submit" variant="primary" busy={busy} disabled={disabled}>{action}</Button>
+          <Button type="submit" variant={danger ? 'danger-solid' : 'primary'} busy={busy} disabled={disabled}>{action}</Button>
           <span class="row-actions">
             {extra}
             <Button onClick={onClose}>{close}</Button>
