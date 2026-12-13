@@ -143,6 +143,8 @@ export interface Organisation {
   team_calendar?: 'everyone' | 'own';
   /** Minutes before a class that needs a pack: cancelling later uses the class. */
   credit_cutoff?: number;
+  /** Minutes someone on a waiting list has to take a place that came free. */
+  waitlist_offer?: number;
 }
 
 export interface Session {
@@ -372,6 +374,12 @@ export interface Timetable {
   skipped: Array<{ timetable_id: string; occurs_on: string; title: string; reason: string }>;
 }
 
+/** Someone on a session's waiting list. */
+export interface WaitEntry {
+  id: string; session_id: string; status: 'waiting' | 'offered'; via: 'public' | 'member' | 'staff';
+  name: string; email: string; position: number | null; offer_until: string | null; booking_id: string | null; created_at: string;
+}
+
 export interface GroupSession {
   /** As Booking.can_change; only on a single session. */
   can_change?: boolean;
@@ -396,8 +404,12 @@ export interface GroupSession {
   type_slug: string | null;
   room_name: string | null;
   booked: number;
+  /** Places kept for people offered them from the waiting list. */
+  kept?: number;
   places_left: number;
   places?: Booking[];
+  /** Only on a single session: who's waiting for a place, first in line first. */
+  waitlist?: WaitEntry[];
   history?: History[];
   timetable_id: string | null;
   occurs_on: string | null;

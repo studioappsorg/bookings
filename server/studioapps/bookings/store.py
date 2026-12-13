@@ -45,6 +45,7 @@ ORGANISATION_DEFAULTS: dict[str, Any] = {
     "time_format": "24h",  # or "12h"
     "team_calendar": "everyone",  # the team see each other's calendars; or "own"
     "credit_cutoff": 120,  # minutes before a class: cancelling later uses the class from the pack
+    "waitlist_offer": 120,  # minutes someone on a waiting list has to take a place that came free
 }
 
 

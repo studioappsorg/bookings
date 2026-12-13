@@ -24,7 +24,7 @@ from zoneinfo import ZoneInfo, available_timezones
 from fastapi import APIRouter, Query, Request, Response
 from pydantic import EmailStr, Field
 
-from .. import availability, bookings, credits, engine, sessions, store
+from .. import availability, bookings, credits, engine, sessions, store, waitlist
 from ..db import parse_utc, utc_text
 from ..deps import Db
 from ..errors import ProblemError
@@ -164,6 +164,7 @@ def _public_session(row: sqlite3.Row, *, moment: datetime, members: bool = False
         <= start
         <= moment + timedelta(days=row["max_days_ahead"]),
         "members_url": MEMBERS_BOOK.format(session_id=row["id"]) if members and row["needs_credit"] else None,
+        "waitlist": bool(row["waitlist"]),
     }
 
 
@@ -184,10 +185,11 @@ def classes(
     hi = datetime.combine(start + timedelta(days=days), datetime.min.time(), zone).astimezone(UTC)
     moment = datetime.now(UTC)
     rows = conn.execute(
-        "SELECT s.*, t.slug AS type_slug, t.colour, t.min_notice, t.max_days_ahead, t.needs_credit,"
+        "SELECT s.*, t.slug AS type_slug, t.colour, t.min_notice, t.max_days_ahead, t.needs_credit, t.waitlist,"
         " u.name AS user_name,"
         " r.name AS room_name,"
-        f" (SELECT COUNT(*) FROM bookings b WHERE b.session_id = s.id AND b.{sessions.HOLDS_PLACE}) AS booked"
+        f" (SELECT COUNT(*) FROM bookings b WHERE b.session_id = s.id AND b.{sessions.HOLDS_PLACE})"
+        " + (SELECT COUNT(*) FROM waitlist w WHERE w.session_id = s.id AND w.status = 'offered') AS booked"
         " FROM group_sessions s JOIN booking_types t ON t.id = s.type_id JOIN users u ON u.id = s.user_id"
         " LEFT JOIN rooms r ON r.id = s.room_id"
         " WHERE s.status = 'scheduled' AND t.kind = 'group' AND t.active = 1 AND t.hidden = 0"
@@ -213,10 +215,11 @@ def classes(
 
 def _bookable_session(conn: sqlite3.Connection, session_id: str) -> sqlite3.Row:
     row = conn.execute(
-        "SELECT s.*, t.slug AS type_slug, t.colour, t.min_notice, t.max_days_ahead, t.needs_credit,"
+        "SELECT s.*, t.slug AS type_slug, t.colour, t.min_notice, t.max_days_ahead, t.needs_credit, t.waitlist,"
         " u.name AS user_name,"
         " r.name AS room_name,"
-        f" (SELECT COUNT(*) FROM bookings b WHERE b.session_id = s.id AND b.{sessions.HOLDS_PLACE}) AS booked"
+        f" (SELECT COUNT(*) FROM bookings b WHERE b.session_id = s.id AND b.{sessions.HOLDS_PLACE})"
+        " + (SELECT COUNT(*) FROM waitlist w WHERE w.session_id = s.id AND w.status = 'offered') AS booked"
         " FROM group_sessions s JOIN booking_types t ON t.id = s.type_id JOIN users u ON u.id = s.user_id"
         " LEFT JOIN rooms r ON r.id = s.room_id"
         " WHERE s.id = ? AND s.status = 'scheduled' AND t.kind = 'group' AND t.active = 1",
@@ -280,6 +283,104 @@ def book_place(session_id: str, body: PlaceIn, request: Request, conn: Db) -> di
         ),
     )
     return _manage_view(conn, bookings.get(conn, booking_id))
+
+
+class WaitIn(Strict):
+    name: Annotated[str, Field(min_length=1, max_length=200)]
+    email: EmailStr
+    phone: Annotated[str, Field(max_length=40)] = ""
+    time_zone: Annotated[str, Field(max_length=64)] = "UTC"
+    website: Annotated[str, Field(max_length=200)] = ""
+
+
+@router.post("/sessions/{session_id}/wait", status_code=201, summary="Join a full class's waiting list")
+def join_waitlist(session_id: str, body: WaitIn, request: Request, conn: Db) -> dict[str, Any]:
+    """When a place comes free, the first in line is emailed and has until a deadline to take it.
+    409 `not-full`: there's a place, so book it."""
+    key = f"book:{_client(request)}"
+    throttle: LoginThrottle = request.app.state.booking_throttle
+    if throttle.blocked(key):
+        raise ProblemError(429, "too-many-bookings", "Too many bookings from here", "Please try again later.")
+    if body.website:
+        raise ProblemError(422, "rejected", "That couldn't be done", None)
+    session = _bookable_session(conn, session_id)
+    kind = conn.execute("SELECT * FROM booking_types WHERE id = ?", (session["type_id"],)).fetchone()
+    if credits.needs(request.app.state.settings, kind):
+        raise ProblemError(
+            409, "members-only", "Join this class's waiting list in the member area", None,
+            members_url=MEMBERS_BOOK.format(session_id=session_id),
+        )  # fmt: skip
+    throttle.failed(key)
+    zone = _zone(body.time_zone)
+    entry = waitlist.join(conn, session_id, bookings.CustomerIn(body.name, str(body.email), body.phone.strip(), zone),
+                          via="public", tz=zone)  # fmt: skip
+    return waitlist.view(conn, entry)
+
+
+def _offer_view(conn: sqlite3.Connection, request: Request, entry: sqlite3.Row) -> dict[str, Any]:
+    session = conn.execute(
+        "SELECT s.*, t.slug AS type_slug, t.colour, t.min_notice, t.max_days_ahead, t.needs_credit, t.waitlist,"
+        " u.name AS user_name, r.name AS room_name, s.capacity AS booked FROM group_sessions s"
+        " JOIN booking_types t ON t.id = s.type_id JOIN users u ON u.id = s.user_id"
+        " LEFT JOIN rooms r ON r.id = s.room_id WHERE s.id = ?",
+        (entry["session_id"],),
+    ).fetchone()
+    return {
+        **waitlist.view(conn, entry),
+        "session": _public_session(
+            session, moment=datetime.now(UTC), members=credits.active(request.app.state.settings)
+        ),
+        "organisation": _org(conn),
+    }
+
+
+@router.get("/offers/{token}", summary="A place offered from a waiting list")
+def offer(token: str, request: Request, conn: Db) -> dict[str, Any]:
+    entry = waitlist.by_token(conn, token)
+    if entry["status"] == "offered" and entry["offer_until"] and parse_utc(entry["offer_until"]) <= datetime.now(UTC):
+        waitlist.sweep(conn)
+        entry = waitlist.get(conn, entry["id"])
+    return _offer_view(conn, request, entry)
+
+
+@router.post("/offers/{token}/accept", status_code=201, summary="Take a place offered from a waiting list")
+def accept_offer(token: str, request: Request, conn: Db) -> dict[str, Any]:
+    """410 `offer-gone` once the deadline has passed. For a class that needs a pack, 409
+    `members-only`: take it in the member area."""
+    entry = waitlist.by_token(conn, token)
+    session = conn.execute("SELECT * FROM group_sessions WHERE id = ?", (entry["session_id"],)).fetchone()
+    kind = conn.execute("SELECT * FROM booking_types WHERE id = ?", (session["type_id"],)).fetchone()
+    if credits.needs(request.app.state.settings, kind):
+        raise ProblemError(
+            409, "members-only", "Take this place in the member area", None,
+            members_url=MEMBERS_BOOK.format(session_id=entry["session_id"]),
+        )  # fmt: skip
+    waitlist.check_offer(entry)
+    customer = conn.execute("SELECT * FROM customers WHERE id = ?", (entry["customer_id"],)).fetchone()
+    booking_id = sessions.add_place(
+        conn,
+        sessions.NewPlace(
+            session_id=entry["session_id"],
+            customer=bookings.CustomerIn(customer["name"], customer["email"], customer["phone"], entry["customer_tz"]),
+            customer_tz=entry["customer_tz"],
+            offer_id=entry["id"],
+        ),
+    )
+    return _manage_view(conn, bookings.get(conn, booking_id))
+
+
+@router.post("/offers/{token}/decline", summary="Let a place offered from a waiting list go")
+def decline_offer(token: str, conn: Db) -> dict[str, Any]:
+    entry = waitlist.by_token(conn, token)
+    waitlist.decline(conn, entry["id"], "customer")
+    return {"status": "declined"}
+
+
+@router.post("/offers/{token}/leave", summary="Leave a waiting list")
+def leave_waitlist(token: str, conn: Db) -> dict[str, Any]:
+    entry = waitlist.by_token(conn, token)
+    waitlist.leave(conn, entry["id"], "customer")
+    return {"status": "left"}
 
 
 @router.get("/users/{slug}", summary="Someone's booking page")

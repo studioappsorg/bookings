@@ -328,3 +328,55 @@ def preview(
     }  # fmt: skip
     text = fill(body, sample)
     return {"subject": fill(subject, sample), "text": text, "html": render_html(text, org["accent"], None)}
+
+
+# --------------------------------------------------------------------------- waiting lists
+
+
+def offer_link(ctx: Context, entry: sqlite3.Row, needs_credit: bool) -> str:
+    """Where to take an offered place: the member area for a class that needs a pack (signed in,
+    with a class from their pack), else Bookings' own offer page."""
+    if needs_credit:
+        parts = urlsplit(ctx.base)
+        return f"{parts.scheme}://{parts.netloc}/members/my/book"
+    return f"{ctx.base}/book/offer/{entry['token']}"
+
+
+def send_offer(conn: sqlite3.Connection, ctx: Context, entry_id: str) -> bool:
+    """Email someone on a waiting list that a place is theirs if they take it in time."""
+    row = conn.execute(
+        "SELECT w.*, c.name AS customer_name, c.email AS customer_email, s.title, s.start_utc, s.end_utc,"
+        " t.needs_credit FROM waitlist w JOIN customers c ON c.id = w.customer_id"
+        " JOIN group_sessions s ON s.id = w.session_id JOIN booking_types t ON t.id = s.type_id WHERE w.id = ?",
+        (entry_id,),
+    ).fetchone()
+    if row is None or row["status"] != "offered" or not mail.configured(conn, ctx.settings):
+        return False
+    if row["customer_email"].endswith("@invalid"):
+        return False
+    org = store.organisation(conn)
+    try:
+        zone = ZoneInfo(row["customer_tz"] or org.get("time_zone") or "UTC")
+    except Exception:  # an unknown zone
+        zone = ZoneInfo("UTC")
+    start, until = parse_utc(row["start_utc"]).astimezone(zone), parse_utc(row["offer_until"]).astimezone(zone)
+
+    def t(moment: datetime) -> str:
+        if org["time_format"] == "12h":
+            return moment.strftime("%I:%M %p").lstrip("0").lower()
+        return moment.strftime("%H:%M")
+
+    link = offer_link(ctx, row, bool(row["needs_credit"]))
+    day = f"{start:%A} {start.day} {start:%B}"
+    subject = f"A place is free: {row['title']}, {day}"
+    how = ("Book it in the member area, with a class from your pack" if row["needs_credit"]
+           else "Take it here")  # fmt: skip
+    text = (
+        f"Hello {row['customer_name']},\n\nA place has come free in {row['title']} on {day} at {t(start)}"
+        f" ({str(zone).replace('_', ' ')}), and it's yours if you want it.\n\n{how} by {t(until)}"
+        f"{'' if until.date() == start.date() else f' on {until:%A} {until.day} {until:%B}'}:"
+        f" after that it goes to the next person.\n\n{link}\n\n{org['name']}"
+    )
+    mail.send(conn, ctx.settings, row["customer_email"], subject, text,
+              render_html(text, org["accent"], ("Take the place", link)), account=ctx.account)  # fmt: skip
+    return True

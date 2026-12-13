@@ -21,7 +21,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Request
 from pydantic import Field
 
-from .. import audit, bookings, credits, sessions
+from .. import audit, bookings, credits, sessions, waitlist
 from ..deps import Db, Person, UserPrincipal
 from ..errors import ProblemError
 from ..schemas import Strict
@@ -169,6 +169,31 @@ class PlaceIn(Strict):
     """Email them their confirmation."""
     use_credit: bool = True
     """For a class that needs a pack: hold one of their classes. False books it without one."""
+
+
+class WaitIn(Strict):
+    customer: CustomerIn
+
+
+@router.post("/{session_id}/waitlist", status_code=201, summary="Put someone on the waiting list")
+def add_to_waitlist(session_id: str, body: WaitIn, conn: Db, person: UserPrincipal) -> dict[str, Any]:
+    """They're offered the next place that comes free, by email, like anyone on the list."""
+    _visible(conn, person, session_id)
+    zone = check_zone(body.customer.time_zone) if body.customer.time_zone else "UTC"
+    entry = waitlist.join(
+        conn, session_id,
+        bookings.CustomerIn(body.customer.name, str(body.customer.email), body.customer.phone, zone),
+        via="staff", tz=zone,
+    )  # fmt: skip
+    return waitlist.view(conn, entry)
+
+
+@router.delete("/{session_id}/waitlist/{entry_id}", status_code=204, summary="Take someone off the waiting list")
+def remove_from_waitlist(session_id: str, entry_id: str, conn: Db, person: UserPrincipal) -> None:
+    _visible(conn, person, session_id)
+    if waitlist.get(conn, entry_id)["session_id"] != session_id:
+        raise ProblemError(404, "not-found", "They're not on this session's waiting list", None)
+    waitlist.leave(conn, entry_id, person.actor)
 
 
 @router.post("/{session_id}/places", status_code=201, summary="Give someone a place")

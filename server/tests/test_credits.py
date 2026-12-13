@@ -243,3 +243,35 @@ def test_only_members_may_ask(app: TestClient, behind: Settings) -> None:
     r = app.post(f"{ANSWERS}/classes.mine", json={"email": "sarah@example.com"}, headers=signed())
     assert r.status_code == 403
     assert {a["name"] for a in app.get("/_studio/manifest").json()["answers"]} >= {"classes.book", "classes.cancel"}
+
+
+def test_members_wait_and_take_an_offered_place_with_a_class(
+    app: TestClient, behind: Settings, members: Members
+) -> None:
+    made = classes(app)
+    sid = made["session"]["id"]
+    app.patch(f"{BASE}/sessions/{sid}", json={"capacity": 1}, headers=person())
+    members.left["sam@example.com"] = 3
+    first = give_place(app, sid, email="sam@example.com").json()
+    full = app.post(f"{ANSWERS}/classes.session", json={"session_id": sid, "email": "sarah@example.com"},
+                    headers=from_members()).json()  # fmt: skip
+    assert full["full"] is True and full["waitlist"] is True and full["waiting"] is None
+    joined = app.post(f"{ANSWERS}/classes.wait", headers=from_members(),
+                      json={"session_id": sid, "email": "sarah@example.com", "name": "Sarah"})  # fmt: skip
+    assert joined.status_code == 200 and joined.json()["position"] == 1
+    entry_id = joined.json()["id"]
+    app.post(f"{BASE}/bookings/{first['id']}/cancel", json={}, headers=person())
+    mine = app.post(f"{ANSWERS}/classes.mine", json={"email": "sarah@example.com"}, headers=from_members()).json()
+    (offer,) = mine["waiting"]
+    assert offer["status"] == "offered" and offer["offer_until"] and offer["needs_credit"] is True
+    assert offer["detail"].startswith("Vinyasa, Mon")
+    nope = app.post(f"{ANSWERS}/classes.accept", json={"entry_id": entry_id, "email": "sarah@example.com"},
+                    headers=from_members())  # fmt: skip
+    assert nope.status_code == 409  # Members holds the class first
+    took = app.post(f"{ANSWERS}/classes.accept", headers=from_members(),
+                    json={"entry_id": entry_id, "email": "sarah@example.com", "credit_ref": "mb_9"})  # fmt: skip
+    assert took.status_code == 200, took.text
+    assert place_row(behind, took.json()["booking_id"])["credit_ref"] == "mb_9"
+    gone = app.post(f"{ANSWERS}/classes.decline", json={"entry_id": entry_id, "email": "sarah@example.com"},
+                    headers=from_members())  # fmt: skip
+    assert gone.status_code == 409

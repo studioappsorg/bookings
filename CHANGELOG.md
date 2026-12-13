@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.24.0
+
+- **Waiting lists.** A full class whose type has "A waiting list when it's full" ticked lets
+  people join its list: on the public timetable, in the member area (for classes that need a
+  pack), or staff add them ("Put them on the waiting list instead").
+- **A place that comes free goes to the first in line.** A cancel, more places, or someone
+  further up letting it go: the next person is emailed "A place is free" and has until a deadline
+  to take it. The place is kept for them meanwhile, so nobody else can book it. Taking it books
+  it (with a class from their pack, in the member area, for a class that needs one); No thanks,
+  or the deadline passing, offers it to the next.
+- **The deadline** is in Settings > Organisation (2 hours unless changed), but never more than
+  half the time left before the class. Nothing is offered in the last 15 minutes.
+- **Staff** see the waiting list under the people in a session, with who's been offered a place
+  and until when, and can take people off it. "Places left" counts places kept for the list.
+- A cancelled session closes its list. `POST /public/sessions/{id}/wait`,
+  `/public/offers/{token}` (accept, decline, leave), `POST`/`DELETE /sessions/{id}/waitlist`;
+  for Members, `classes.wait`, `classes.leave`, `classes.accept`, `classes.decline`.
+
 ## 0.23.0
 
 - **Classes that need a pack or membership** (behind StudioHub 0.12.0, with Members 0.8.0): tick

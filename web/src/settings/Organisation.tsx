@@ -73,6 +73,15 @@ export function OrganisationTab() {
           ['own', 'Each team member sees only their own (the owner and managers see everyone\'s)'],
         ]}
       />
+      <Select
+        label="Waiting lists: time to take a place that comes free"
+        value={String(org.waitlist_offer ?? 120)}
+        onValue={(v) => set({ waitlist_offer: Number(v) })}
+        options={[...new Set([30, 60, 120, 240, 720, 1440, org.waitlist_offer ?? 120])].sort((a, b) => a - b).map((m): [string, string] => [
+          String(m), m < 60 ? `${m} minutes` : m % 60 === 0 ? `${m / 60} ${m === 60 ? 'hour' : 'hours'}` : `${m} minutes`,
+        ])}
+        hint="Never more than half the time left before the class, so the next person still has time. Nothing is offered in the last 15 minutes."
+      />
       {hub && <Select
         label="Classes that need a pack: cancelling gives the class back until"
         value={String(org.credit_cutoff ?? 120)}
