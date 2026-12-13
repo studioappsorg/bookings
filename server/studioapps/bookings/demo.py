@@ -69,6 +69,13 @@ def load(conn: sqlite3.Connection, doc: dict[str, Any], hub_ids: dict[str, str])
     stamp = now()
     org = store.organisation(conn)
     tz = (doc.get("business") or {}).get("time_zone") or org["time_zone"]
+    # What the business calls its staff, when the sample business says (Instructor, Stylist…).
+    staff = (doc.get("business") or {}).get("staff") or {}
+    if staff.get("one") and staff.get("many"):
+        saved = store.get(conn, "organisation", {}) or {}
+        store.put(
+            conn, "organisation", {**saved, "staff_one": str(staff["one"])[:40], "staff_many": str(staff["many"])[:40]}
+        )
     ids: dict[str, str] = {}
     warnings: list[str] = []
     counts: dict[str, int] = {}

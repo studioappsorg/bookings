@@ -64,6 +64,7 @@ export function OrganisationTab() {
           options={[['24h', '24-hour (14:30)'], ['12h', '12-hour (2:30 pm)']]}
         />
       </div>
+      <StaffWords org={org} set={set} />
       <Select
         label="Team calendar"
         value={org.team_calendar ?? 'everyone'}
@@ -93,5 +94,36 @@ export function OrganisationTab() {
       />}
       <div class="actions"><Button type="submit" variant="primary" busy={busy}>Save</Button></div>
     </form>
+  );
+}
+
+const STAFF_WORDS: Array<[string, string]> = [
+  ['Team member', 'Team members'], ['Instructor', 'Instructors'], ['Teacher', 'Teachers'], ['Stylist', 'Stylists'],
+  ['Practitioner', 'Practitioners'], ['Therapist', 'Therapists'], ['Coach', 'Coaches'], ['Trainer', 'Trainers'],
+  ['Consultant', 'Consultants'], ['Staff member', 'Staff'],
+];
+
+/** What the business calls its staff: a ready-made pair, or its own words. */
+function StaffWords({ org, set }: { org: Organisation; set: (patch: Partial<Organisation>) => void }) {
+  const one = org.staff_one || 'Team member';
+  const many = org.staff_many || 'Team members';
+  const known = STAFF_WORDS.findIndex(([o, m]) => o === one && m === many);
+  const [own, setOwn] = useState(known < 0);
+  return (
+    <div class="staff-words">
+      <Select label="What you call your staff" value={own ? 'own' : String(known)}
+        onValue={(v) => {
+          if (v === 'own') { setOwn(true); return; }
+          setOwn(false);
+          const [o, m] = STAFF_WORDS[Number(v)];
+          set({ staff_one: o, staff_many: m });
+        }}
+        options={[...STAFF_WORDS.map(([o, m], n): [string, string] => [String(n), `${m} (one ${o.toLowerCase()})`]), ['own', 'Something else…']]}
+        hint="Used on the menu, in Bookings and in emails: “Change of stylist”." />
+      {own && <div class="form-grid">
+        <Field label="One" value={one} onValue={(v) => set({ staff_one: v })} required placeholder="Barber" />
+        <Field label="More than one" value={many} onValue={(v) => set({ staff_many: v })} required placeholder="Barbers" />
+      </div>}
+    </div>
   );
 }

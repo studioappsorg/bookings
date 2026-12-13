@@ -38,6 +38,7 @@ from ..errors import ProblemError
 from ..schemas import Strict, normalise_email
 
 router = APIRouter(prefix="/instructors", tags=["Team"])
+"""Under /instructors for the apps already using it; the page is named by the business (staff_many)."""
 
 
 @router.get("", summary="Who teaches what this week")
@@ -91,10 +92,10 @@ def _asker_hub_id(conn: sqlite3.Connection, person: UserPrincipal) -> str:
 
 def _manager(person: UserPrincipal) -> None:
     if not person.manages:
-        raise ProblemError(403, "manager-only", "Only the owner or a manager can add or remove instructors", None)
+        raise ProblemError(403, "manager-only", "Only the owner or a manager can add or remove staff", None)
 
 
-@router.post("", status_code=201, summary="Add an instructor")
+@router.post("", status_code=201, summary="Add a team member (instructor, stylist…)")
 def add_instructor(
     body: InstructorIn, request: Request, conn: Db, account: Account, person: UserPrincipal
 ) -> dict[str, Any]:
@@ -113,7 +114,7 @@ def add_instructor(
     with transaction(conn):
         row = conn.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
         if row is not None and row["active"]:
-            raise ProblemError(409, "already-here", "Already on the team", f"{email} is already an instructor.")
+            raise ProblemError(409, "already-here", "Already on the team", f"{email} is already on the team.")
         if row is None:
             user_id = people.create_user(
                 conn, email=email, name=body.name.strip(), password=None, role="user",
@@ -173,7 +174,7 @@ class RemoveIn(Strict):
     """Email people booked on their classes about the new teacher."""
 
 
-@router.post("/{user_id}/remove", summary="Remove an instructor")
+@router.post("/{user_id}/remove", summary="Remove a team member")
 def remove_instructor(user_id: str, body: RemoveIn, request: Request, conn: Db, account: Account,
                       person: UserPrincipal) -> dict[str, Any]:  # fmt: skip
     """Their history stays (they're switched off, not deleted). `handed`: classes to come now
@@ -181,7 +182,7 @@ def remove_instructor(user_id: str, body: RemoveIn, request: Request, conn: Db, 
     _manager(person)
     row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
     if row is None:
-        raise ProblemError(404, "not-found", "No such instructor", None)
+        raise ProblemError(404, "not-found", "Nobody on the team has that id", None)
     if user_id == person.id:
         raise ProblemError(409, "cant-remove-self", "You can't remove yourself", None)
     if row["role"] == "owner":

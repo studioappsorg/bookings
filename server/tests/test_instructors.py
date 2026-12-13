@@ -47,7 +47,7 @@ def test_cover_moves_and_cancels_email_the_instructors(
     # Mei covers the owner's class: both are told (the owner did it, so not the owner).
     client.patch(f"/api/v1/sessions/{session['id']}", json={"user_id": other["id"]}, headers=owner)
     run_worker(settings)
-    (to_mei,) = [m for m in mail_to("mei@example.com") if m["Subject"].startswith("You're teaching")]
+    (to_mei,) = [m for m in mail_to("mei@example.com") if m["Subject"].startswith("You're taking")]
     assert "covering for" in body(to_mei) and "1 booked of" in body(to_mei)
     # Moved, then cancelled: Mei hears each.
     client.patch(f"/api/v1/sessions/{session['id']}", json={"start": at(next_monday(), 8)}, headers=owner)

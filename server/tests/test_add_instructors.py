@@ -139,3 +139,18 @@ def test_the_hub_says_they_look_after_the_account(app: TestClient) -> None:
     no = app.post(f"{BASE}/instructors/{r['id']}/remove", json={}, headers=me)
     assert no.status_code == 409 and "StudioHub" in no.json()["detail"]
     assert "Bo" in view(app, me, BASE)  # nothing changed here
+
+
+def test_what_the_business_calls_its_staff(client: TestClient, owner: dict[str, str]) -> None:
+    org = client.get("/api/v1/organisation", headers=owner).json()
+    assert (org["staff_one"], org["staff_many"]) == ("Team member", "Team members")
+    changed = client.put("/api/v1/organisation", json={**org, "staff_one": "stylist", "staff_many": "  Stylists "},
+                         headers=owner)  # fmt: skip
+    assert changed.status_code == 200, changed.text
+    assert (changed.json()["staff_one"], changed.json()["staff_many"]) == ("Stylist", "Stylists")
+    assert client.get("/api/v1/auth/status").json()["user"]["organisation"]["staff_many"] == "Stylists"
+    wording = {"subject": "Change of {staff}: {title}", "body": "Hi"}
+    where = "/api/v1/email/templates/customer/teacher_changed/preview"
+    preview = client.post(where, json=wording, headers=owner).json()
+    assert preview["subject"].startswith("Change of stylist")
+    assert client.put("/api/v1/organisation", json={**org, "staff_one": ""}, headers=owner).status_code == 422

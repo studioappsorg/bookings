@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.28.0
+
+- **Call your staff what you call them.** Settings › Business › *What you call your staff*: Team
+  members (the default), Instructors, Teachers, Stylists, Practitioners, Therapists, Coaches,
+  Trainers, Consultants, Staff, or your own words. The menu, the staff page, its buttons and the
+  customer email "Change of stylist" use it; messages can use it as `{staff}`.
+- The staff page and its emails no longer assume classes are taught: "You're taking Vinyasa",
+  "Here's what you're taking next week".
+
 ## 0.27.0
 
 - **Add and remove instructors on the Instructors page,** in one step each, for the owner and

@@ -39,12 +39,23 @@ class Organisation(Strict):
     team_calendar: Literal["everyone", "own"] = "everyone"
     """Whether team members see everyone's bookings, classes and free times, or only their own.
     The owner and managers always see everyone's."""
+    staff_one: Annotated[str, Field(min_length=1, max_length=40, pattern=r"^[^<>{}]+$")] = "Team member"
+    """What the business calls one of its staff: Instructor, Stylist, Practitioner…"""
+    staff_many: Annotated[str, Field(min_length=1, max_length=40, pattern=r"^[^<>{}]+$")] = "Team members"
     credit_cutoff: Annotated[int, Field(ge=0, le=60 * 24 * 7)] = 120
     waitlist_offer: Annotated[int, Field(ge=10, le=60 * 24 * 2)] = 120
     """Minutes someone on a waiting list has to take a place that came free (never past half the
     time left before the class)."""
     """Minutes before a class that needs a pack: cancelling earlier gives the class back; later
     (or not coming) uses it. Staff can give it back by hand."""
+
+    @field_validator("staff_one", "staff_many")
+    @classmethod
+    def _word(cls, value: str) -> str:
+        value = " ".join(value.split())
+        if not value:
+            raise ValueError("Say what you call your staff")
+        return value[:1].upper() + value[1:]
 
     @field_validator("accent")
     @classmethod

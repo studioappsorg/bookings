@@ -17,7 +17,7 @@ import { api, ApiError, type Booking, type BookingType, type GroupSession, type 
 import { ask, FormBox } from '../box';
 import { LOCATION, STATUS } from '../labels';
 import { Link, navigate, usePath } from '../router';
-import { useManages, useSession } from '../session';
+import { useManages, useSession, useStaff } from '../session';
 import { sidesChanged } from '../sides';
 import { startOf } from '../slots';
 import { browserZone, dateIn, duration, formatDay, formatTime, partsIn, type Hours } from '../time';
@@ -249,6 +249,7 @@ function CancelSession({ s, people, onDone, onClose }: { s: GroupSession; people
 
 /** This session only: its time, who runs it, its room, its places, a note for the team. */
 function Change({ s, zone, onSaved }: { s: GroupSession; zone: string; onSaved: () => void }) {
+  const staff = useStaff();
   const owner = useManages();
   const at = partsIn(s.start_utc, zone);
   const [date, setDate] = useState(at.date);
@@ -294,7 +295,7 @@ function Change({ s, zone, onSaved }: { s: GroupSession; zone: string; onSaved: 
       </div>
       <TextArea label="Note, just for your team" value={note} onValue={setNote} rows={2} />
       {(moved || userId !== s.user_id) && s.booked > 0 && (
-        <Checkbox label={`Email the ${s.booked} booked about the ${moved ? 'new time' : 'change of teacher'}`} checked={notify} onChecked={setNotify} />
+        <Checkbox label={`Email the ${s.booked} booked about the ${moved ? 'new time' : `change of ${staff.oneLower}`}`} checked={notify} onChecked={setNotify} />
       )}
       <div class="actions"><Button type="submit" variant="primary" busy={busy}>Save</Button></div>
     </form>
