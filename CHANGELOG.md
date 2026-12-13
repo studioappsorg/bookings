@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.27.0
+
+- **Add and remove instructors on the Instructors page,** in one step each, for the owner and
+  managers. Adding takes a name and an email: they can teach straight away, get their calendar
+  link and, if ticked, the Sunday email, and needn't sign in. Behind StudioHub (0.14.0 or later),
+  **Can sign in to Bookings** has the hub email them an invite, for Bookings only. Removing asks
+  who takes their classes: their timetable and classes to come move to that person (people booked
+  are told), or are left needing cover. Their history stays, and behind StudioHub, Bookings is
+  taken away from them and nothing else.
+- Every instructor now has a card on the Instructors page, with whether they sign in, their
+  calendar link and the Sunday email, even in a week with no classes.
+
 ## 0.26.0
 
 - **The demo loads classes that need packs.** Demo's class types can say `needs_credit`, and each

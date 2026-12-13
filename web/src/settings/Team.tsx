@@ -15,7 +15,7 @@ import { useState } from 'preact/hooks';
 import { api, type TeamMember } from '../api';
 import { ask, FormBox } from '../box';
 import { ZonePicker } from '../pickers';
-import { HUB } from '../router';
+import { HUB, Link } from '../router';
 import { useIsOwner, useManages, useSession } from '../session';
 import { Button, describe, Field, Loading, Notice, Select, useLoad, useSubmit } from '../ui';
 
@@ -58,6 +58,7 @@ export function TeamTab() {
           <h2>Team</h2>
           {owner && <Button variant="primary" onClick={() => setAdding(true)}>Add someone</Button>}
         </div>
+        {HUB && <p class="muted small">Add and remove instructors on the <Link href="/instructors">Instructors</Link> page. Everyone else who signs in is added in StudioHub, under People.</p>}
         {added && <Notice tone="success">{added}</Notice>}
         {problem && <Notice tone="error">{problem}</Notice>}
         <Loading result={team}>

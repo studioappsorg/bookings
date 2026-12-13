@@ -810,4 +810,9 @@ tr.is-link:hover td { background: var(--ui-surface-hover); }
 .inline-check { display: flex; align-items: center; gap: .4rem; margin-top: .3rem; min-height: 28px; }
 .instructors { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 1rem; }
 .instructors .plain-list li { display: flex; flex-direction: column; align-items: flex-start; gap: .1rem; }
+.instructors > .card.card, .shell--app .content .instructors > .card + .card { display: flex; flex-direction: column; margin: 0; }
+.instructor-name { margin: 0 0 .25rem; font-size: 1.15rem; }
+.instructor-meta { margin: 0 0 .8rem; line-height: 1.5; }
+.instructor-actions { margin-top: auto; padding-top: .8rem; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .6rem;
+  border-top: 1px solid var(--ui-border); }
 .cover { border-color: var(--warn, #b45309); }
