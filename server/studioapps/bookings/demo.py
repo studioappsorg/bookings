@@ -13,18 +13,19 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from . import people, store
 from .bookings import manage_token
-from .db import now
+from .db import now, utc_text
 from .ids import new_id
 
 FORMAT = 1
 
 DATA_TABLES = (
     # Children before parents. The organisation's settings, and people from the hub, stay.
-    "bookings", "group_sessions", "timetable_skips", "timetable", "booking_types", "rooms", "customers",
+    "waitlist", "bookings", "group_sessions", "timetable_skips", "timetable", "booking_types", "rooms", "customers",
     "outbox", "busy_times", "audit_log",
 )  # fmt: skip
 
@@ -90,6 +91,11 @@ def load(conn: sqlite3.Connection, doc: dict[str, Any], hub_ids: dict[str, str])
                 # Marked as the demo's own, so a reset knows it may remove them; nobody signs in as them.
                 conn.execute("UPDATE users SET password_hash = '!demo' WHERE id = ?", (user_id,))
         ids[member["key"]] = user_id
+        # Instructors have a calendar link, and say whether they get the weekly email.
+        conn.execute(
+            "UPDATE users SET feed_token = COALESCE(feed_token, ?), weekly_email = ? WHERE id = ?",
+            (manage_token(), int(bool(member.get("weekly_email"))), user_id),
+        )
     counts["team"] = len(records.get("team", []))
 
     for n, r in enumerate(records.get("rooms", [])):
@@ -107,11 +113,13 @@ def load(conn: sqlite3.Connection, doc: dict[str, Any], hub_ids: dict[str, str])
         location = t.get("location") or ""
         conn.execute(
             "INSERT INTO booking_types (id, user_id, slug, name, description, colour, duration, location_kind,"
-            " location_value, kind, capacity, max_days_ahead, min_notice, hidden, position, created_at, updated_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, 'in_person', ?, ?, ?, 28, 60, ?, ?, ?, ?)",
+            " location_value, kind, capacity, max_days_ahead, min_notice, hidden, position, needs_credit,"
+            " credit_cost, waitlist, created_at, updated_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, 'in_person', ?, ?, ?, 28, 60, ?, ?, ?, ?, ?, ?, ?)",
             (type_id, ids[t["owner"]], t["slug"], t["name"], t.get("description", ""), t.get("colour", "#2f7a68"),
              int(t["duration"]), location, t.get("kind", "group"), int(t.get("capacity", 10)),
-             int(t["slug"].startswith("workplace")), n, stamp, stamp),
+             int(t["slug"].startswith("workplace")), n, int(bool(t.get("needs_credit"))), int(t.get("credit_cost", 1)),
+             int(t.get("waitlist", True)), stamp, stamp),
         )  # fmt: skip
         ids[t["key"]] = type_id
         kinds[t["key"]] = {"name": t["name"], "location": location}
@@ -167,17 +175,41 @@ def load(conn: sqlite3.Connection, doc: dict[str, Any], hub_ids: dict[str, str])
         booking_id = new_id("booking")
         status = p.get("status", "confirmed")
         booked = p.get("booked_at") or stamp
+        credit = p.get("credit", "") if p.get("credit", "") in ("held", "used", "returned", "waived") else ""
         conn.execute(
             "INSERT INTO bookings (id, type_id, user_id, customer_id, title, start_utc, end_utc, status, location_kind,"
-            " customer_tz, manage_token, created_by, cancel_reason, cancelled_by, session_id, created_at, updated_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'in_person', ?, ?, 'customer', ?, ?, ?, ?, ?)",
+            " customer_tz, manage_token, created_by, cancel_reason, cancelled_by, session_id, credit, credit_ref,"
+            " credit_count, created_at, updated_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'in_person', ?, ?, 'customer', ?, ?, ?, ?, ?, ?, ?, ?)",
             (booking_id, session["type_id"], session["user_id"], guest, session["title"], session["start_utc"],
              session["end_utc"], status, tz, manage_token(), p.get("reason", "") if status == "cancelled" else "",
-             "customer" if status == "cancelled" else None, session["id"], booked,
+             "customer" if status == "cancelled" else None, session["id"], credit,
+             p.get("credit_ref", "") if credit else "", 1 if credit in ("held", "used", "returned") else 0, booked,
              p.get("cancelled_at") or booked),
         )  # fmt: skip
         ids[p["key"]] = booking_id
     counts["places"] = len(records.get("places", []))
+
+    # Waiting lists: in line, or offered a place that came free (until a few hours from now).
+    for w in records.get("waitlist", []):
+        session = session_rows.get(ids.get(w["session"], ""))
+        guest = ids.get(w["customer"])
+        if session is None or guest is None:
+            warnings.append(f"Skipped waiting list place {w['key']}: no session or customer")
+            continue
+        offered = w.get("status") == "offered"
+        until = None
+        if offered:
+            start = datetime.fromisoformat(session["start_utc"].replace("Z", "+00:00"))
+            until = min(datetime.now(UTC) + timedelta(hours=2), start - timedelta(minutes=20))
+        joined = w.get("joined_at") or stamp
+        conn.execute(
+            "INSERT INTO waitlist (id, session_id, customer_id, customer_tz, status, via, token, offered_at,"
+            " offer_until, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (new_id("waitlist"), session["id"], guest, tz, "offered" if offered else "waiting", w.get("via", "member"),
+             manage_token(), stamp if offered else None, utc_text(until) if until else None, joined, joined),
+        )  # fmt: skip
+    counts["waitlist"] = len(records.get("waitlist", []))
 
     for a in records.get("appointments", []):
         client = ids.get(a["customer"])
