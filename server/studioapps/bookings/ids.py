@@ -29,6 +29,7 @@ PREFIXES: Final = {
     "room": "rom",
     "session": "ses",
     "timetable": "tmt",
+    "waitlist": "wlt",
 }
 
 

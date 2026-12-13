@@ -7,6 +7,7 @@
  *   /book/                      everyone who can be booked (/book works too)
  *   /book/<person>              their booking types
  *   /book/<person>/<type>       choose a time, give details, done
+ *   /book/offer/<token>         a place offered from a waiting list: take it or let it go
  *   /manage/<token>             the private link from the confirmation: see, move or cancel
  *
  * `?embed=1` drops the header, for showing inside another website (see embed.js).
@@ -24,6 +25,7 @@ import { Link, match } from '../router';
 import { browserZone, duration, formatDay, formatTime, dateIn, type Hours } from '../time';
 import { Button, Checkbox, Notice, useLoad, useSubmit } from '../ui';
 import { ClassesPage, SessionBooking } from './Classes';
+import { Offer } from './Offer';
 import { Manage } from './Manage';
 import { TimePicker } from './Picker';
 
@@ -67,6 +69,7 @@ export function publicPage(path: string): JSX.Element | null {
   if (path === '/book/classes') return <ClassesPage />;
   if ((found = match('/book/classes/:group', path))) return <ClassesPage key={found.group} group={found.group!} />;
   if ((found = match('/book/session/:id', path))) return <SessionBooking key={found.id} id={found.id!} />;
+  if ((found = match('/book/offer/:token', path))) return <Offer key={found.token} token={found.token!} />;
   if ((found = match('/book/:user', path))) return <UserPage key={found.user} slug={found.user!} />;
   if ((found = match('/book/:user/:type', path))) return <TypePage key={path} slug={found.user!} type={found.type!} />;
   if ((found = match('/manage/:token', path))) return <Manage key={found.token} token={found.token!} />;

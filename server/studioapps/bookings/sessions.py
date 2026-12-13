@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from . import audit, bookings, credits, events
+from . import audit, bookings, credits, events, waitlist
 from .db import now, parse_utc, transaction, utc_text
 from .errors import ProblemError, not_found
 from .ids import new_id
@@ -265,6 +265,7 @@ def cancel(conn: sqlite3.Connection, session_id: str, *, actor: str, reason: str
         places = conn.execute(
             f"SELECT id FROM bookings WHERE session_id = ? AND {HOLDS_PLACE}", (session_id,)
         ).fetchall()
+        waitlist.close(conn, session_id)
         for place in places:
             credits.decide(conn, place["id"], "return")
             conn.execute(
@@ -295,6 +296,8 @@ class NewPlace:
     """'held' (classes held in Members under `credit_ref`) or 'waived' (staff: no class used)."""
     credit_ref: str = ""
     credit_count: int = 0
+    offer_id: str = ""
+    """Accepting a waiting-list offer: its kept place is theirs."""
 
 
 def add_place(conn: sqlite3.Connection, request: NewPlace, moment: datetime | None = None) -> str:
@@ -318,8 +321,13 @@ def add_place(conn: sqlite3.Connection, request: NewPlace, moment: datetime | No
                 if ahead > timedelta(days=kind["max_days_ahead"]):
                     raise ProblemError(409, "too-early", "This session isn't open for booking yet", None)
             over = bool(request.over) and not customer
+            if request.offer_id:
+                waitlist.check_offer(waitlist.get(conn, request.offer_id), moment)
             count = taken(conn, session["id"])
-            if count >= session["capacity"] and not over:
+            if (
+                count + waitlist.offers(conn, session["id"], besides=request.offer_id) >= session["capacity"]
+                and not over
+            ):
                 raise session_full()
             answers = bookings.check_answers(kind, request.answers, strict=customer) if kind is not None else []
             customer_id = bookings.upsert_customer(conn, request.customer)
@@ -362,6 +370,8 @@ def add_place(conn: sqlite3.Connection, request: NewPlace, moment: datetime | No
                     stamp,
                 ),
             )
+            if request.offer_id:
+                waitlist.booked(conn, request.offer_id, booking_id)
             audit.record(
                 conn, request.actor, "booking.created", booking_id,
                 session=session["id"], customer=customer_id, over=over and count >= session["capacity"],
@@ -379,6 +389,7 @@ def add_place(conn: sqlite3.Connection, request: NewPlace, moment: datetime | No
 SESSION_SQL = (
     "SELECT s.*, u.name AS user_name, t.colour AS colour, t.slug AS type_slug, r.name AS room_name,"
     f" (SELECT COUNT(*) FROM bookings b WHERE b.session_id = s.id AND b.{HOLDS_PLACE}) AS booked,"
+    " (SELECT COUNT(*) FROM waitlist w WHERE w.session_id = s.id AND w.status = 'offered') AS kept,"
     # Whoever runs it is away (leave, a holiday or a block) or switched off: someone needs to cover.
     " (u.active = 0 OR EXISTS (SELECT 1 FROM blocks k WHERE k.user_id = s.user_id"
     "   AND k.start_utc < s.end_utc AND k.end_utc > s.start_utc)) AS needs_cover"
@@ -404,7 +415,9 @@ def serialise(row: sqlite3.Row) -> dict[str, Any]:
     if "needs_cover" in keys:
         out["needs_cover"] = bool(row["needs_cover"]) and row["status"] == "scheduled"
     if "booked" in out:
-        out["places_left"] = max(0, out["capacity"] - out["booked"])
+        kept = int(row["kept"]) if "kept" in keys else 0
+        out["kept"] = kept  # places kept for people offered them from the waiting list
+        out["places_left"] = max(0, out["capacity"] - out["booked"] - kept)
     return out
 
 
@@ -440,4 +453,5 @@ def detail(conn: sqlite3.Connection, session_id: str) -> dict[str, Any]:
         (session_id,),
     ).fetchall()
     out["places"] = [bookings.serialise(p) for p in places]
+    out["waitlist"] = waitlist.of_session(conn, session_id)
     return out

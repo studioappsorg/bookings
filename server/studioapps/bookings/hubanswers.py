@@ -31,7 +31,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import EmailStr, Field, ValidationError
 
-from . import bookings, credits, sessions, store
+from . import bookings, credits, sessions, store, waitlist
 from .db import parse_utc, utc_text
 from .errors import ProblemError
 from .schemas import Strict
@@ -44,6 +44,10 @@ ANSWERS: list[dict[str, Any]] = [
     {"name": "classes.cancel", "callers": CALLERS, "summary": "A member cancels their place"},
     {"name": "classes.mine", "callers": CALLERS, "summary": "A member's upcoming places"},
     {"name": "classes.session", "callers": CALLERS, "summary": "One class, to book it"},
+    {"name": "classes.wait", "callers": CALLERS, "summary": "A member joins a full class's waiting list"},
+    {"name": "classes.leave", "callers": CALLERS, "summary": "A member leaves a waiting list"},
+    {"name": "classes.accept", "callers": CALLERS, "summary": "A member takes a place offered from the waiting list"},
+    {"name": "classes.decline", "callers": CALLERS, "summary": "A member lets an offered place go"},
 ]
 
 
@@ -73,6 +77,20 @@ class Mine(Strict):
     email: EmailStr
 
 
+class Wait(Strict):
+    session_id: Annotated[str, Field(min_length=1, max_length=60)]
+    email: EmailStr
+    name: Annotated[str, Field(min_length=1, max_length=200)]
+    tz: Annotated[str, Field(max_length=64)] = "UTC"
+
+
+class Entry(Strict):
+    entry_id: Annotated[str, Field(min_length=1, max_length=60)]
+    email: EmailStr
+    credit_ref: Annotated[str, Field(max_length=200)] = ""
+    """Accepting a class that needs a pack: the hold Members made."""
+
+
 class One(Strict):
     session_id: Annotated[str, Field(min_length=1, max_length=60)]
     email: EmailStr | None = None
@@ -93,16 +111,19 @@ def _zone(name: str) -> ZoneInfo:
 
 
 SESSIONS = (
-    "SELECT s.*, t.colour, t.min_notice, t.max_days_ahead, t.needs_credit, t.credit_kind, t.credit_cost,"
+    "SELECT s.*, t.colour, t.min_notice, t.max_days_ahead, t.needs_credit, t.waitlist, t.credit_kind, t.credit_cost,"
     " t.description, u.name AS user_name, r.name AS room_name,"
-    f" (SELECT COUNT(*) FROM bookings b WHERE b.session_id = s.id AND b.{sessions.HOLDS_PLACE}) AS booked"
+    f" (SELECT COUNT(*) FROM bookings b WHERE b.session_id = s.id AND b.{sessions.HOLDS_PLACE})"
+    " + (SELECT COUNT(*) FROM waitlist w WHERE w.session_id = s.id AND w.status = 'offered') AS booked"
     " FROM group_sessions s JOIN booking_types t ON t.id = s.type_id JOIN users u ON u.id = s.user_id"
     " LEFT JOIN rooms r ON r.id = s.room_id"
     " WHERE s.status = 'scheduled' AND t.kind = 'group' AND t.active = 1"
 )
 
 
-def _session_view(row: sqlite3.Row, moment: datetime, mine: dict[str, str]) -> dict[str, Any]:
+def _session_view(
+    row: sqlite3.Row, moment: datetime, mine: dict[str, str], waiting: dict[str, dict[str, Any]] | None = None
+) -> dict[str, Any]:
     start = parse_utc(row["start_utc"])
     left = max(0, row["capacity"] - row["booked"])
     opens = moment + timedelta(minutes=row["min_notice"]) <= start <= moment + timedelta(days=row["max_days_ahead"])
@@ -112,8 +133,20 @@ def _session_view(row: sqlite3.Row, moment: datetime, mine: dict[str, str]) -> d
         "places_left": left, "full": left == 0,
         "open": opens,
         "needs_credit": bool(row["needs_credit"]), "credit_kind": row["credit_kind"], "credit_cost": row["credit_cost"],
-        "booking_id": mine.get(row["id"]),
+        "booking_id": mine.get(row["id"]), "waitlist": bool(row["waitlist"]),
+        "waiting": (waiting or {}).get(row["id"]),
     }  # fmt: skip
+
+
+def _waiting(conn: sqlite3.Connection, email: str | None) -> dict[str, dict[str, Any]]:
+    """The member's open waiting-list places, by session."""
+    customer = _customer(conn, email) if email else None
+    if customer is None:
+        return {}
+    rows = conn.execute(
+        "SELECT * FROM waitlist WHERE customer_id = ? AND status IN ('waiting', 'offered')", (customer["id"],)
+    ).fetchall()
+    return {r["session_id"]: waitlist.view(conn, r) for r in rows}
 
 
 def _customer(conn: sqlite3.Connection, email: str) -> sqlite3.Row | None:
@@ -152,12 +185,13 @@ def answer(conn: sqlite3.Connection, name: str, body: dict[str, Any], caller: st
             (utc_text(lo), utc_text(hi)),
         ).fetchall()
         mine = {b["session_id"]: b["id"] for b in _mine(conn, str(ask.email))} if ask.email else {}
+        waiting = _waiting(conn, str(ask.email) if ask.email else None)
         days: dict[str, list[dict[str, Any]]] = {}
         for row in rows:
             if parse_utc(row["start_utc"]) > moment + timedelta(days=row["max_days_ahead"]):
                 continue
             day = parse_utc(row["start_utc"]).astimezone(zone).date().isoformat()
-            days.setdefault(day, []).append(_session_view(row, moment, mine))
+            days.setdefault(day, []).append(_session_view(row, moment, mine, waiting))
         return {"time_zone": str(zone), "days": days, "cutoff_minutes": int(org.get("credit_cutoff", 120)),
                 "organisation": org.get("name", "")}  # fmt: skip
     if name == "classes.session":
@@ -166,15 +200,27 @@ def answer(conn: sqlite3.Connection, name: str, body: dict[str, Any], caller: st
         if row is None or parse_utc(row["start_utc"]) <= moment:
             raise ProblemError(404, "not-found", "We couldn't find that class", "It may have been cancelled.")
         mine = {b["session_id"]: b["id"] for b in _mine(conn, str(ask.email))} if ask.email else {}
-        return {**_session_view(row, moment, mine), "detail": credits.session_detail(conn, row),
+        waiting = _waiting(conn, str(ask.email) if ask.email else None)
+        return {**_session_view(row, moment, mine, waiting), "detail": credits.session_detail(conn, row),
                 "cutoff_minutes": int(org.get("credit_cutoff", 120))}  # fmt: skip
     if name == "classes.mine":
         ask = _parse(Mine, body)
+        queued: list[dict[str, Any]] = []
+        for session_id, w in _waiting(conn, str(ask.email)).items():
+            row = conn.execute(SESSIONS + " AND s.id = ?", (session_id,)).fetchone()
+            if row is not None:
+                queued.append({
+                    **w, "title": row["title"], "start_utc": row["start_utc"],
+                    "needs_credit": bool(row["needs_credit"]),
+                    "credit_kind": row["credit_kind"], "credit_cost": row["credit_cost"],
+                    "detail": credits.session_detail(conn, row),
+                })  # fmt: skip
         return {"places": [{
             "booking_id": b["id"], "session_id": b["session_id"], "title": b["title"], "start_utc": b["start_utc"],
             "end_utc": b["end_utc"], "with": b["user_name"], "room": b["room_name"], "credit": b["credit"],
             "credit_count": b["credit_count"], "late": b["credit"] == "held" and credits.late(conn, b, moment),
-        } for b in _mine(conn, str(ask.email))], "cutoff_minutes": int(org.get("credit_cutoff", 120))}  # fmt: skip
+        } for b in _mine(conn, str(ask.email))], "cutoff_minutes": int(org.get("credit_cutoff", 120)),
+            "waiting": queued}  # fmt: skip
     if name == "classes.book":
         ask = _parse(Book, body)
         row = conn.execute(SESSIONS + " AND s.id = ?", (ask.session_id,)).fetchone()
@@ -197,6 +243,43 @@ def answer(conn: sqlite3.Connection, name: str, body: dict[str, Any], caller: st
         return {"booking_id": booking_id, "session": _session_view(
             conn.execute(SESSIONS + " AND s.id = ?", (ask.session_id,)).fetchone(), moment, {ask.session_id: booking_id}
         )}  # fmt: skip
+    if name == "classes.wait":
+        ask = _parse(Wait, body)
+        entry = waitlist.join(conn, ask.session_id, bookings.CustomerIn(ask.name, str(ask.email), "", ask.tz),
+                              via="member", tz=ask.tz)  # fmt: skip
+        return waitlist.view(conn, entry)
+    if name in ("classes.leave", "classes.accept", "classes.decline"):
+        ask = _parse(Entry, body)
+        entry = conn.execute(
+            "SELECT w.* FROM waitlist w JOIN customers c ON c.id = w.customer_id WHERE w.id = ? AND c.email = ?",
+            (ask.entry_id, str(ask.email).lower()),
+        ).fetchone()
+        if entry is None:
+            raise ProblemError(404, "not-found", "We couldn't find that place on the waiting list", None)
+        if name == "classes.leave":
+            waitlist.leave(conn, entry["id"], "member")
+            return {"status": "left"}
+        if name == "classes.decline":
+            waitlist.decline(conn, entry["id"], "member")
+            return {"status": "declined"}
+        row = conn.execute(SESSIONS + " AND s.id = ?", (entry["session_id"],)).fetchone()
+        if row is None:
+            raise ProblemError(404, "not-found", "We couldn't find that class", "It may have been cancelled.")
+        waitlist.check_offer(entry, moment)
+        if row["needs_credit"] and not ask.credit_ref:
+            raise ProblemError(409, "no-credit", "This class needs a pack or membership", None)
+        customer = conn.execute("SELECT * FROM customers WHERE id = ?", (entry["customer_id"],)).fetchone()
+        booking_id = sessions.add_place(
+            conn,
+            sessions.NewPlace(
+                session_id=entry["session_id"],
+                customer=bookings.CustomerIn(customer["name"], customer["email"], "", entry["customer_tz"]),
+                customer_tz=entry["customer_tz"], actor="member", offer_id=entry["id"],
+                credit="held" if row["needs_credit"] else "", credit_ref=ask.credit_ref if row["needs_credit"] else "",
+                credit_count=int(row["credit_cost"]) if row["needs_credit"] else 0,
+            ),
+        )  # fmt: skip
+        return {"booking_id": booking_id}
     ask = _parse(Cancel, body)
     booking = conn.execute(
         "SELECT b.* FROM bookings b JOIN customers c ON c.id = b.customer_id WHERE b.id = ? AND c.email = ?",

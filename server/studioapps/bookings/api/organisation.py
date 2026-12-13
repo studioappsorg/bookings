@@ -40,6 +40,9 @@ class Organisation(Strict):
     """Whether team members see everyone's bookings, classes and free times, or only their own.
     The owner and managers always see everyone's."""
     credit_cutoff: Annotated[int, Field(ge=0, le=60 * 24 * 7)] = 120
+    waitlist_offer: Annotated[int, Field(ge=10, le=60 * 24 * 2)] = 120
+    """Minutes someone on a waiting list has to take a place that came free (never past half the
+    time left before the class)."""
     """Minutes before a class that needs a pack: cancelling earlier gives the class back; later
     (or not coming) uses it. Staff can give it back by hand."""
 

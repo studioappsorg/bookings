@@ -13,14 +13,14 @@
 
 import { Modal, Pages, Steps, Tabs } from '@studioapps/ui';
 import { useState } from 'preact/hooks';
-import { api, ApiError, type Booking, type BookingType, type GroupSession, type Room, type TeamMember } from '../api';
+import { api, ApiError, type Booking, type BookingType, type GroupSession, type Room, type TeamMember, type WaitEntry } from '../api';
 import { ask, FormBox } from '../box';
 import { LOCATION, STATUS } from '../labels';
 import { Link, navigate, usePath } from '../router';
 import { useManages, useSession } from '../session';
 import { sidesChanged } from '../sides';
 import { startOf } from '../slots';
-import { dateIn, duration, formatDay, formatTime, partsIn, type Hours } from '../time';
+import { browserZone, dateIn, duration, formatDay, formatTime, partsIn, type Hours } from '../time';
 import {
   Button, Checkbox, describe, EmptyState, Field, formatDate, Loading, Notice, PageHeader, Select, TextArea, useLoad, useSubmit,
 } from '../ui';
@@ -106,7 +106,7 @@ function People({ s, zone, onChanged }: { s: GroupSession; zone: string; onChang
       {problem && <Notice tone="error">{problem}</Notice>}
       {s.status === 'scheduled' && (
         <p class="muted">
-          {s.places_left > 0 ? `${s.places_left} of ${s.capacity} places left.` : s.booked > s.capacity ? `${s.booked - s.capacity} over the ${s.capacity} places.` : 'Full.'}
+          {s.places_left > 0 ? `${s.places_left} of ${s.capacity} places left.` : s.booked > s.capacity ? `${s.booked - s.capacity} over the ${s.capacity} places.` : 'Full.'}{s.kept ? ` ${s.kept} kept for the waiting list.` : ''}
           {' '}{LOCATION[s.location_kind]}{s.location_value ? `: ${s.location_value}` : ''}
         </p>
       )}
@@ -147,7 +147,33 @@ function People({ s, zone, onChanged }: { s: GroupSession; zone: string; onChang
         </table>
         )}</Pages>
       )}
+      {(s.waitlist ?? []).length > 0 && <Waiting s={s} onChange={onChanged} />}
     </section>
+  );
+}
+
+function Waiting({ s, onChange }: { s: GroupSession; onChange: () => void }) {
+  const [problem, setProblem] = useState<string | null>(null);
+  const remove = async (w: WaitEntry) => {
+    if (!(await ask(`Take ${w.name} off the waiting list?`, 'Yes, take them off', w.status === 'offered' ? 'The place offered to them goes to the next in line.' : ''))) return;
+    try { await api(`/sessions/${s.id}/waitlist/${w.id}`, 'DELETE'); onChange(); } catch (e) { setProblem(describe(e)); }
+  };
+  return (
+    <div class="waitlist">
+      <h3>Waiting list</h3>
+      {problem && <Notice tone="error">{problem}</Notice>}
+      <ol class="plain-list">
+        {(s.waitlist ?? []).map((w) => (
+          <li key={w.id}>
+            <span><strong>{w.name}</strong> <span class="muted small">{w.email}</span>
+              {w.status === 'offered' && w.offer_until && <span class="badge">Offered a place until {formatTime(w.offer_until, browserZone(), '24h')}</span>}
+            </span>
+            {s.can_change !== false && <Button onClick={() => void remove(w)}>Take off</Button>}
+          </li>
+        ))}
+      </ol>
+      <p class="muted small">When a place comes free, the first in line is emailed and has until the time shown to take it. It's kept for them until then.</p>
+    </div>
   );
 }
 
@@ -162,11 +188,17 @@ function AddPerson({ s, onDone, onClose }: { s: GroupSession; onDone: () => void
   const [phone, setPhone] = useState('');
   const [notes, setNotes] = useState('');
   const [notify, setNotify] = useState(true);
-  const full = s.booked >= s.capacity;
+  const full = s.booked + (s.kept ?? 0) >= s.capacity;
   const [over, setOver] = useState(false);
   const [noClass, setNoClass] = useState<{ packs: Array<{ name: string }> } | null>(null);
   const [free, setFree] = useState(false);
+  const [wait, setWait] = useState(false);
   const { busy, error, onSubmit } = useSubmit(async () => {
+    if (wait) {
+      await api(`/sessions/${s.id}/waitlist`, 'POST', { customer: { name, email, phone } });
+      onDone();
+      return;
+    }
     try {
       await api(`/sessions/${s.id}/places`, 'POST', { customer: { name, email, phone }, staff_notes: notes, notify, over, use_credit: !free });
     } catch (e) {
@@ -187,7 +219,8 @@ function AddPerson({ s, onDone, onClose }: { s: GroupSession; onDone: () => void
         <Field label="Phone" value={phone} onValue={setPhone} />
       </div>
       <TextArea label="Notes, just for your team" value={notes} onValue={setNotes} rows={2} />
-      {full && <Checkbox label="Add them anyway, over the limit" checked={over} onChecked={setOver} />}
+      {full && <Checkbox label="Add them anyway, over the limit" checked={over && !wait} onChecked={(v) => { setOver(v); if (v) setWait(false); }} />}
+      {full && <Checkbox label="Put them on the waiting list instead" hint="They're emailed when a place comes free." checked={wait} onChecked={(v) => { setWait(v); if (v) setOver(false); }} />}
       {noClass && <Notice tone="error">
         {email} has no classes left to book with.{noClass.packs.length > 0 && ` They can buy one in the member area: ${noClass.packs.map((p) => p.name).join(', ')}.`}
       </Notice>}

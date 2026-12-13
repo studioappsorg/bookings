@@ -69,6 +69,8 @@ def handle(conn: sqlite3.Connection, ctx: notify.Context, item: sqlite3.Row, tra
         if booking is None or booking["status"] != "confirmed" or booking["start_utc"] != payload["start_utc"]:
             return False  # cancelled or moved since (moving queues new reminders)
         return notify.send(conn, ctx, item["booking_id"], "customer", "reminder")
+    if item["kind"] == "waitlist":
+        return notify.send_offer(conn, ctx, payload["entry_id"])
     from .integrations import deliver
 
     return deliver(conn, ctx, item, payload, transport)
@@ -76,11 +78,12 @@ def handle(conn: sqlite3.Connection, ctx: notify.Context, item: sqlite3.Row, tra
 
 def periodic(conn: sqlite3.Connection, settings: Settings, account: str, transport: Any) -> dict[str, int]:
     """Work that runs on a timer rather than from the outbox: reading connected calendars."""
-    from . import calendars, credits, timetable
+    from . import calendars, credits, timetable, waitlist
 
     with transaction(conn):
         finished = credits.finished(conn)
     return {
+        "places_offered": waitlist.sweep(conn),
         "calendars": calendars.refresh_due(conn, settings, transport),
         "sessions_made": timetable.fill_due(conn, f"{settings.data_dir}/{account}"),
         "classes_finished": finished,

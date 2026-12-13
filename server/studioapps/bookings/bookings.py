@@ -345,6 +345,10 @@ def cancel(
             (reason.strip()[:500], actor, now(), booking_id),
         )
         credits.on_cancel(conn, booking, actor, moment, give_back)
+        if booking["session_id"]:
+            from . import waitlist
+
+            waitlist.offer_next(conn, booking["session_id"], moment)
         audit.record(conn, actor, "booking.cancelled", booking_id, reason=reason)
         events.booking_changed(conn, booking_id, "cancelled", by=actor, notify_customer=notify_customer)
         if also is not None:

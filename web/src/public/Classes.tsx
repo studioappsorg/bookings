@@ -25,7 +25,7 @@ import { Button, Checkbox, Loading, Notice, useLoad, useSubmit } from '../ui';
 import { embedded, Place, PublicFrame, QuestionField, type PublicOrg, type PublicType } from './index';
 import { Manage } from './Manage';
 
-interface PublicSession {
+export interface PublicSession {
   id: string;
   title: string;
   type_slug: string;
@@ -39,6 +39,8 @@ interface PublicSession {
   open: boolean;
   /** Needs a pack or membership: booked in the member area, signed in there. */
   members_url?: string | null;
+  /** A full class has a waiting list. */
+  waitlist?: boolean;
 }
 
 interface Week {
@@ -180,7 +182,14 @@ export function SessionBooking({ id }: { id: string }) {
           {kind.description && <p class="public__description">{kind.description}</p>}
         </aside>
         <div class="public__step">
-          {s.full ? (
+          {s.full && s.waitlist && s.members_url ? (
+            <div class="public__members">
+              <p>This class is full. Join its waiting list in the member area: if a place comes free, it's offered to the first in line.</p>
+              <a class="btn btn--primary" href={s.members_url} target="_top">Join the waiting list</a>
+            </div>
+          ) : s.full && s.waitlist ? (
+            <WaitForm id={s.id} zone={zone} />
+          ) : s.full ? (
             <Notice>This class is full. <Link href={`/book/classes/${s.type_slug}${suffix}`}>See other times</Link>.</Notice>
           ) : !s.open ? (
             <Notice>Booking for this class has closed.</Notice>
@@ -195,6 +204,37 @@ export function SessionBooking({ id }: { id: string }) {
         </div>
       </div>
     </PublicFrame>
+  );
+}
+
+function WaitForm({ id, zone }: { id: string; zone: string }) {
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [website, setWebsite] = useState('');
+  const [joined, setJoined] = useState<{ position: number | null; status: string } | null>(null);
+  const { busy, error, onSubmit } = useSubmit(async () => {
+    setJoined(await api<{ position: number | null; status: string }>(`/public/sessions/${id}/wait`, 'POST', { name, email, time_zone: zone, website }));
+  });
+  if (joined) {
+    return (
+      <div class="public__members" role="status">
+        <h2>You're on the waiting list</h2>
+        <p>{joined.status === 'offered'
+          ? `A place has come free, and it's yours: we've emailed ${email} a link to take it.`
+          : `You're number ${joined.position ?? 1} in line. If a place comes free we'll email ${email}, and it's yours if you take it in time.`}</p>
+      </div>
+    );
+  }
+  return (
+    <form class="form public__form" onSubmit={onSubmit}>
+      <h2>This class is full</h2>
+      <p class="muted">Join the waiting list. If a place comes free, the first in line is emailed and has a little while to take it.</p>
+      {error && <Notice tone="error">{error}</Notice>}
+      <label class="field"><span>Name</span><input value={name} onInput={(e) => setName(e.currentTarget.value)} autoComplete="name" required /></label>
+      <label class="field"><span>Email</span><input type="email" value={email} onInput={(e) => setEmail(e.currentTarget.value)} autoComplete="email" required /></label>
+      <label class="trap" aria-hidden="true">Website<input tabIndex={-1} autoComplete="off" value={website} onInput={(e) => setWebsite(e.currentTarget.value)} /></label>
+      <Button type="submit" variant="primary" busy={busy}>Join the waiting list</Button>
+    </form>
   );
 }
 
