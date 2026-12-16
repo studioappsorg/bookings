@@ -95,6 +95,8 @@ MANIFEST: dict[str, Any] = {
     ],
     # Scripts may call the API with one of the account's API keys.
     "api_paths": ["/api/v1/"],
+    # Customers signed in to the hub's customer sign-in (StudioHub F10): their bookings.
+    "customer_paths": ["/my/"],
     # Contract 2: StudioHub's Home (design §7): figures, things needing attention, activity.
     # It loads the Demo module's sample business (demo.py).
     "demo": {"format": 1},
@@ -546,6 +548,22 @@ def studio_router(settings: Settings, keys: HubKeys) -> APIRouter:
         finally:
             conn.close()
         return {"users": len(keep)}
+
+    @router.get("/accounts/{account}/customers/export", dependencies=signed)
+    def customers_export(account: str) -> dict[str, Any]:
+        """The customers who signed in to Bookings on its own, with their password hashes, for
+        the hub to take over when Bookings joins it (StudioHub F10, studioapps.customers' format)."""
+        from studioapps import customers
+
+        from .customer_area import open_store, signin_path
+
+        if not tenancy.valid_name(account) or not signin_path(settings, account).exists():
+            return {"format": customers.EXPORT_FORMAT, "customers": []}
+        conn = open_store(settings, account)
+        try:
+            return customers.export_customers(conn)
+        finally:
+            conn.close()
 
     @router.get("/accounts/{account}/stats", dependencies=signed)
     def stats(account: str) -> dict[str, Any]:

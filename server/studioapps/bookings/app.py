@@ -160,6 +160,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         from . import integrations
 
         integrations.HUB_EVENTS = bool(settings.hub_url and settings.app_credential)
+    from . import customer_area
+
+    app.include_router(customer_area.router)  # My bookings, for signed-in customers (StudioHub F10)
     app.include_router(web.router)  # last: it answers every other GET with the web app
     # Middleware added last runs first: behind StudioHub a request goes GatewayOnly → the
     # visitor's address from X-Forwarded-For (believed from the gateway alone) → BasePath →

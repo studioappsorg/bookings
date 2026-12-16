@@ -9,4 +9,4 @@ MIT License; see LICENSE in the project root.
 SPDX-License-Identifier: MIT
 """
 
-__version__ = "0.28.0"
+__version__ = "0.29.0"
