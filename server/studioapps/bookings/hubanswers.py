@@ -13,6 +13,10 @@ member can book classes in the member area, signed in there:
   later they're used. `late` in `classes.mine` says which it would be.
 - `classes.mine`: the member's upcoming places.
 
+Groups may ask two of these, to show a group's classes in its Events tab: `classes.types` (the
+class types, to choose from in a group's settings) and `classes.upcoming` (each class carries its
+`type_id`). Groups never books: that stays with Members.
+
 The member is named by email: Members has signed them in. Each call is one transaction, so a
 retry finds the same place (booking twice is refused as already booked; cancelling twice is
 refused as already cancelled).
@@ -37,9 +41,12 @@ from .errors import ProblemError
 from .schemas import Strict
 
 CALLERS = ["members"]
+TIMETABLE = ["members", "groups"]
+"""Who may read the timetable: Members, and Groups for a group's Events."""
 
 ANSWERS: list[dict[str, Any]] = [
-    {"name": "classes.upcoming", "callers": CALLERS, "summary": "The timetable, with places left"},
+    {"name": "classes.upcoming", "callers": TIMETABLE, "summary": "The timetable, with places left"},
+    {"name": "classes.types", "callers": TIMETABLE, "summary": "The kinds of class, for a group's Events"},
     {"name": "classes.book", "callers": CALLERS, "summary": "Give a member a place in a class"},
     {"name": "classes.cancel", "callers": CALLERS, "summary": "A member cancels their place"},
     {"name": "classes.mine", "callers": CALLERS, "summary": "A member's upcoming places"},
@@ -128,7 +135,8 @@ def _session_view(
     left = max(0, row["capacity"] - row["booked"])
     opens = moment + timedelta(minutes=row["min_notice"]) <= start <= moment + timedelta(days=row["max_days_ahead"])
     return {
-        "id": row["id"], "title": row["title"], "colour": row["colour"], "description": row["description"],
+        "id": row["id"], "type_id": row["type_id"], "title": row["title"], "colour": row["colour"],
+        "description": row["description"],
         "start_utc": row["start_utc"], "end_utc": row["end_utc"], "with": row["user_name"], "room": row["room_name"],
         "places_left": left, "full": left == 0,
         "open": opens,
@@ -194,6 +202,11 @@ def answer(conn: sqlite3.Connection, name: str, body: dict[str, Any], caller: st
             days.setdefault(day, []).append(_session_view(row, moment, mine, waiting))
         return {"time_zone": str(zone), "days": days, "cutoff_minutes": int(org.get("credit_cutoff", 120)),
                 "organisation": org.get("name", "")}  # fmt: skip
+    if name == "classes.types":
+        rows = conn.execute(
+            "SELECT id, name FROM booking_types WHERE kind = 'group' AND active = 1 AND hidden = 0 ORDER BY name"
+        ).fetchall()
+        return {"types": [{"id": r["id"], "title": r["name"]} for r in rows]}
     if name == "classes.session":
         ask = _parse(One, body)
         row = conn.execute(SESSIONS + " AND s.id = ?", (ask.session_id,)).fetchone()

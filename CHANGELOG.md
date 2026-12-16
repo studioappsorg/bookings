@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.30.0
+
+- **A group's classes, for Groups.** Groups may read the timetable through StudioHub to show a
+  group's classes in its Events tab: a new answer, `classes.types` (the kinds of class), and
+  `classes.upcoming` now says each class's `type_id`. Groups can't book, cancel or see who's
+  booked: those stay Members' alone.
+
 ## 0.28.0
 
 - **Call your staff what you call them.** Settings › Business › *What you call your staff*: Team
