@@ -79,6 +79,44 @@ MANIFEST_ACTIONS: list[dict[str, Any]] = [
         "returns": ["booking_id", "status"],
         "roles": OWNERS,
     },
+    # StudioHub's "Bring in existing contacts" (F10): the team's customers, in the shared shape.
+    {
+        "id": "people.list",
+        "name": "List people",
+        "input": {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "after": {"type": "string", "maxLength": 320},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 500},
+            },
+        },
+        "returns": ["people", "next"],
+    },
+    {
+        "id": "people.link",
+        "name": "Keep people's Contact ids",
+        "input": {
+            "type": "object",
+            "required": ["links"],
+            "additionalProperties": False,
+            "properties": {
+                "links": {
+                    "type": "array",
+                    "maxItems": 500,
+                    "items": {
+                        "type": "object",
+                        "required": ["email", "contact_id"],
+                        "properties": {
+                            "email": {"type": "string", "maxLength": 320},
+                            "contact_id": {"type": "string", "maxLength": 40},
+                        },
+                    },
+                }
+            },
+        },
+        "returns": ["linked"],
+    },
 ]
 
 BOOKING_EXAMPLE: dict[str, Any] = {
@@ -199,7 +237,39 @@ def booking_cancel(conn: sqlite3.Connection, given: dict[str, Any], keep: Keep) 
     return reply
 
 
+def people_list(conn: sqlite3.Connection, given: dict[str, Any], keep: Keep) -> dict[str, Any]:
+    """A page of the team's customers, by email (StudioHub design §4.4)."""
+    after = str(given.get("after") or "")[:320].lower()
+    limit = max(1, min(int(given.get("limit") or 200), 500))
+    rows = conn.execute(
+        "SELECT email, name, phone, hub_contact_id FROM customers WHERE email > ? ORDER BY email LIMIT ?",
+        (after, limit + 1),
+    ).fetchall()
+    people = [
+        {"email": r["email"]}
+        | ({"name": r["name"]} if r["name"] else {})
+        | ({"phone": r["phone"]} if r["phone"] else {})
+        | ({"contact_id": r["hub_contact_id"]} if r["hub_contact_id"] else {})
+        for r in rows[:limit]
+    ]
+    return {"people": people, "next": rows[limit - 1]["email"] if len(rows) > limit else None}
+
+
+def people_link(conn: sqlite3.Connection, given: dict[str, Any], keep: Keep) -> dict[str, Any]:
+    linked = 0
+    for link in given.get("links") or []:
+        email = str(link.get("email") or "").strip().lower()
+        contact_id = str(link.get("contact_id") or "")[:40]
+        if email and contact_id:
+            linked += conn.execute(
+                "UPDATE customers SET hub_contact_id = ? WHERE email = ?", (contact_id, email)
+            ).rowcount
+    return {"linked": linked}
+
+
 ACTIONS: dict[str, Callable[[sqlite3.Connection, dict[str, Any], Keep], dict[str, Any]]] = {
+    "people.list": people_list,
+    "people.link": people_link,
     "booking.create": booking_create,
     "booking.cancel": booking_cancel,
 }

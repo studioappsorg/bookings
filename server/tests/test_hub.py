@@ -524,3 +524,23 @@ def test_search_for_the_hubs_search_everywhere(app: TestClient, behind: Settings
     listed = app.get(f"{BASE}/customers", params={"q": "cara"}, headers=person()).json()["data"]
     assert [c["name"] for c in listed] == ["Cara Customer"]  # the screen's own search agrees
     assert app.get("/_studio/manifest").json()["search"] is True
+
+
+def test_my_bookings_behind_the_hub_use_the_hubs_customer_sign_in(app: TestClient) -> None:
+    """StudioHub F10: /my/ is a customer path. The gateway says who the customer is; anyone else
+    goes to the hub's customer sign-in. Bookings' own sign-in is off."""
+    assert app.get("/_studio/manifest").json()["customer_paths"] == ["/my/"]
+    away = app.get("/bookings/my/", headers=visitor(), follow_redirects=False)
+    assert away.status_code == 303 and away.headers["location"].startswith("/_hub/customer/sign-in?next=")
+    signed_in = {**visitor(), "X-Studio-Customer": "cus_1", "X-Studio-Customer-Email": "cara@example.com"}
+    page = app.get("/bookings/my/", headers=signed_in)
+    assert page.status_code == 200 and "Your bookings" in page.text and "Nothing booked yet" in page.text
+    assert "/_hub/customer/sign-out" in page.text
+    own = app.post(
+        "/bookings/my/sign-in", data={"email": "cara@example.com"}, headers=visitor(), follow_redirects=False
+    )
+    assert own.status_code == 303  # sent to the hub's sign-in instead
+
+    exported = app.get("/_studio/accounts/acme/customers/export", headers=signed())
+    assert exported.status_code == 200 and exported.json() == {"format": "studioapps-customers/1", "customers": []}
+    assert app.get("/_studio/accounts/acme/customers/export").status_code == 401

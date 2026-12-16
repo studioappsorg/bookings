@@ -63,7 +63,7 @@ def outbox(settings: Settings) -> list[Any]:
 def test_the_manifest_offers_the_actions(app: TestClient) -> None:  # noqa: F811
     manifest = app.get("/_studio/manifest").json()
     offered = {a["id"]: a for a in manifest["actions"]}
-    assert set(offered) == {"booking.create", "booking.cancel"}
+    assert set(offered) == {"booking.create", "booking.cancel", "people.list", "people.link"}
     assert offered["booking.create"]["roles"] == ["owner"]
     created = next(e for e in manifest["events"] if e["type"] == "booking.created")
     assert created["example"]["customer"]["email"] == "sam@example.com"
@@ -140,3 +140,16 @@ def test_the_event_is_contract_2_for_the_hub_and_webhooks(app: TestClient, behin
         assert body["caused_by"] == "run_01" and body["data"]["customer"]["email"] == "sam@example.com"
         assert body["actor"] == {"type": "customer", "email": "sam@example.com", "name": "Sam Lee"}
     assert to_hook["event"] == "booking.created" and to_hook["booking"] == to_hook["data"]  # until 0.16
+
+
+def test_people_list_and_link_for_bring_in(app: TestClient, behind: Settings) -> None:  # noqa: F811
+    """StudioHub F10: the team's customers for Bring in existing contacts, and their Contact ids."""
+    type_id = ready(app)
+    assert act(app, "booking.create", booking(type_id), "run_01:1").status_code == 200
+    listed = act(app, "people.list", {"limit": 50}, "bring:1").json()
+    assert len(listed["people"]) == 1 and listed["next"] is None
+    email = listed["people"][0]["email"]
+    assert "contact_id" not in listed["people"][0]
+    linked = act(app, "people.link", {"links": [{"email": email.upper(), "contact_id": "per_7"}]}, "bring:2")
+    assert linked.json() == {"linked": 1}
+    assert act(app, "people.list", {}, "bring:3").json()["people"][0]["contact_id"] == "per_7"
