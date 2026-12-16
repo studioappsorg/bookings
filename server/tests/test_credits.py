@@ -275,3 +275,29 @@ def test_members_wait_and_take_an_offered_place_with_a_class(
     gone = app.post(f"{ANSWERS}/classes.decline", json={"entry_id": entry_id, "email": "sarah@example.com"},
                     headers=from_members())  # fmt: skip
     assert gone.status_code == 409
+
+
+def from_groups() -> dict[str, str]:
+    issued = int(time.time())
+    parts = [_b64(json.dumps(p, separators=(",", ":")).encode()) for p in (
+        {"alg": "EdDSA", "typ": "JWT", "kid": KID},
+        {"aud": "bookings", "iat": issued, "exp": issued + 120, "from": "groups"},
+    )]  # fmt: skip
+    signing_input = ".".join(parts)
+    return {"Authorization": f"Bearer {signing_input}.{_b64(KEY.sign(signing_input.encode()))}"}
+
+
+def test_groups_reads_the_timetable_but_never_books(app: TestClient, behind: Settings) -> None:
+    """Groups shows a group's classes in its Events: the class types, and the timetable with each
+    class's type. Booking stays with Members."""
+    made = classes(app)
+    kinds = app.post(f"{ANSWERS}/classes.types", json={}, headers=from_groups()).json()["types"]
+    assert kinds == [{"id": made["type"]["id"], "title": made["type"]["name"]}]
+    week = app.post(f"{ANSWERS}/classes.upcoming", json={"start": next_monday().isoformat()}, headers=from_groups())
+    (day,) = week.json()["days"].values()
+    assert day[0]["id"] == made["session"]["id"] and day[0]["type_id"] == made["type"]["id"]
+    for question, body in (
+        ("classes.book", {"session_id": made["session"]["id"], "email": "sarah@example.com", "name": "Sarah"}),
+        ("classes.mine", {"email": "sarah@example.com"}),
+    ):
+        assert app.post(f"{ANSWERS}/{question}", json=body, headers=from_groups()).status_code == 403
