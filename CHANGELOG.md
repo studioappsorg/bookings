@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.32.0
+
+- **Inbox's calendars** (behind StudioHub, with Inbox 0.11): each appointment someone takes and
+  each class they teach goes on their Inbox calendar, in one called *From Bookings*, and changes or
+  comes off as it's moved, reassigned or cancelled. Things that have simply passed stay there.
+- **Busy in Inbox, busy here**: the times someone is busy in their own Inbox calendar (a dentist's
+  appointment, a meeting) count like a connected calendar, so customers can't book over them.
+  Read every ten minutes; only the times, never what or where.
+- Without Inbox, nothing changes. If Inbox doesn't answer, Bookings waits ten minutes and tries
+  again, losing nothing.
+
 ## 0.31.0
 
 - **Fits the screen it's on**, as AstrologyStudio does: Bookings scales itself to the window, a
