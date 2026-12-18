@@ -293,7 +293,8 @@ def duplicate_type(type_id: str, conn: Db, person: UserPrincipal) -> dict[str, A
     row = get_type(conn, type_id)
     _may_edit(person, row)
     copy = serialise(row)
-    body = TypeIn(**{c: copy[c] for c in COLUMNS if c != "slug"} | {"name": f"{copy['name']} (copy)", "active": False})
+    fields = {c: copy[c] for c in COLUMNS if c != "slug"} | {"name": f"{copy['name']} (copy)", "active": False}
+    body = TypeIn.model_validate(fields)
     return add_type(body, conn, person, row["user_id"])
 
 
