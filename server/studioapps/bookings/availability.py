@@ -122,6 +122,14 @@ def busy_for(
                 (user_id, hi, lo),
             )
         ]
+    if _has_table(conn, "inbox_busy"):  # their own Inbox calendar, behind StudioHub (inbox_link.py)
+        busy += [
+            engine.Busy(parse_utc(r["start_utc"]), parse_utc(r["end_utc"]))
+            for r in conn.execute(
+                "SELECT start_utc, end_utc FROM inbox_busy WHERE user_id = ? AND start_utc < ? AND end_utc > ?",
+                (user_id, hi, lo),
+            )
+        ]
     return busy
 
 
